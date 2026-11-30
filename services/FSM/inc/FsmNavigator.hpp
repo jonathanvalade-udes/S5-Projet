@@ -7,6 +7,7 @@
 #include "control/picar_constants.hpp"
 #include "ObstacleAvoidance.hpp"
 #include "ObstacleTuning.hpp"
+#include "PolynomialLineTracker.hpp"
 
 namespace services {
 
@@ -38,6 +39,9 @@ public:
     void set_obstacle_tuning(const ObstacleTuning& tuning) { m_tuning = tuning; }
 
     void reset_controllers();
+    PolynomialLineTracker& get_line_tracker() { return m_poly_tracker; }
+    const PolynomialLineTracker& get_line_tracker() const { return m_poly_tracker; }
+    void set_steering_offset(float offset) { m_poly_tracker.set_offset(offset); }
     float get_current_speed() const;
     float compute_bounded_velocity(float desired_v, float dt);
     /// Puissance moteur (%) pour une vitesse donnee : vitesse / croisiere x power_at_cruise_pct.
@@ -71,6 +75,7 @@ public:
 
 private:
     std::unique_ptr<LineFollowerController> m_line_controller;
+    PolynomialLineTracker m_poly_tracker;
     std::unique_ptr<MotionProfiler> m_motion_profiler;
     ObstacleAvoidance m_obstacle_avoidance;
     ObstacleTuning m_tuning;

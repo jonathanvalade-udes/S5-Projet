@@ -10,6 +10,8 @@ FsmNavigator::FsmNavigator() = default;
 void FsmNavigator::init(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel) {
     m_cruise_speed = cruise_speed;
     m_min_curve_speed = min_curve_speed;
+    m_poly_tracker.set_kp_scale(kp);
+    m_poly_tracker.set_kd(kd);
     m_line_controller = std::make_unique<LineFollowerController>(kp * LINE_KP_SOFT_SCALE, kd, cruise_speed, min_curve_speed);
     m_motion_profiler = std::make_unique<MotionProfiler>(max_accel, cruise_speed);
 }
@@ -17,6 +19,8 @@ void FsmNavigator::init(float kp, float kd, float cruise_speed, float min_curve_
 void FsmNavigator::update_controllers(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel) {
     m_cruise_speed = cruise_speed;
     m_min_curve_speed = min_curve_speed;
+    m_poly_tracker.set_kp_scale(kp);
+    m_poly_tracker.set_kd(kd);
     if (m_motion_profiler) {
         m_motion_profiler->set_max_accel(max_accel);
         m_motion_profiler->set_max_speed(cruise_speed);
@@ -37,6 +41,7 @@ void FsmNavigator::shape_line_darkness(const float raw[5], float shaped[5]) {
 }
 
 void FsmNavigator::reset_controllers() {
+    m_poly_tracker.reset();
     if (m_line_controller) m_line_controller->reset();
     if (m_motion_profiler) m_motion_profiler->reset(0.0f);
     m_last_steer_degrees = 0.0f;
@@ -76,6 +81,7 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                                bool start_triggered, float avoid_side, float obstacle_stop_dist_cm,
                                float reverse_speed, float curve_safety_factor) {
     FsmNavOutput out{};
+    (void)reverse_speed;
     float curr_v = get_current_speed();
     float cruise_spd = m_cruise_speed;
     float min_curve_spd = m_min_curve_speed;
@@ -115,16 +121,14 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             float shaped_darkness[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             shape_line_darkness(line_darkness, shaped_darkness);
 
-            float max_shaped = 0.0f;
-            for (int i = 0; i < 5; ++i) {
-                if (shaped_darkness[i] > max_shaped) max_shaped = shaped_darkness[i];
+            LineTrackingResult track_res = m_poly_tracker.update(shaped_darkness, dt);
+
+            // Maintien du contrôleur auxiliaire pour l'apprentissage du trim
+            if (m_line_controller) {
+                m_line_controller->update_analog(shaped_darkness, dt);
             }
-            const bool line_visible = (max_shaped >= LINE_VISIBLE_THRESHOLD);
 
-            LineFollowerOutput line_out = m_line_controller ? m_line_controller->update_analog(shaped_darkness, dt) : LineFollowerOutput{};
-            out.desired_steering = line_out.steer_degrees;
-
-            if (line_out.is_finished) {
+            if (track_res.is_finished && !m_obstacle_avoidance.is_finish_ignored()) {
                 m_course_finished = true;
                 set_transition(shared::fsm::MachineStates::Stopped);
                 break;
@@ -134,14 +138,12 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 break;
             }
 
-            if (!line_visible || line_out.is_line_lost) {
-                // En perte de ligne, maintenir un braquage doux borné à ±15° à vitesse minimale
-                out.desired_steering = std::clamp(m_last_steer_degrees, -LINE_LOST_MAX_STEER_DEG, LINE_LOST_MAX_STEER_DEG);
+            out.desired_steering = track_res.steer_degrees;
+            m_last_steer_degrees = track_res.steer_degrees;
+
+            if (!track_res.line_detected) {
                 out.desired_velocity = min_curve_spd;
             } else {
-                out.desired_steering = line_out.steer_degrees;
-                m_last_steer_degrees = line_out.steer_degrees;
-
                 float adapt_v = m_motion_profiler
                     ? m_motion_profiler->calculate_curve_speed_ackermann(out.desired_steering, cruise_spd, min_curve_spd, curve_safety_factor)
                     : cruise_spd;

@@ -250,19 +250,99 @@ int main() {
         assert(next == MachineStates::RightDeviation && steps >= 24 && steps <= 26);            // 0,5 s
     }
 
-    // Suivi doux sur les bords (S4=0.24, S5=0.70) et maintien borne (+/- 15 deg) en perte de ligne
+    // --- Suivi de ligne : Loi polynomiale de degre 2 par regions de capteurs [Int1..Int5] ---
     {
+        using services::PolynomialLineTracker;
+        using services::LineRegion;
         using shared::fsm::MachineStates;
-        FsmNavigator gentle;
-        gentle.init(0.65f, 0.05f, 0.25f, 0.14f, 0.74f);
-        const float edge_dark[5] = {0.0f, 0.0f, 0.0f, 0.24f, 0.70f};
-        auto out_edge = gentle.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, edge_dark, false, 1.0f, 20.0f, 0.12f, 0.8f);
-        assert(out_edge.desired_steering > 10.0f && out_edge.desired_steering < 40.0f);
 
-        const float no_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        auto out_lost = gentle.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
-        assert(out_lost.desired_steering > 0.0f && out_lost.desired_steering <= FsmNavigator::LINE_LOST_MAX_STEER_DEG + 1e-3f);
-        assert(near(out_lost.desired_velocity, 0.14f));
+        // 1. Sommet de la parabole au centre (Int3, x = 0) avec offset
+        {
+            PolynomialLineTracker tracker(1.0f, 0.0f, 3.5f); // kp_scale=1, kd=0, offset=3.5 deg
+            const float center_line[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f}; // Int3 actif au centre
+            auto res = tracker.update(center_line, 0.02f);
+            assert(near(res.line_position, 0.0f, 1e-3f));
+            assert(near(res.steer_degrees, 3.5f, 1e-3f)); // Sommet a 0 deg + offset
+            assert(res.region == LineRegion::Central_Int3);
+            assert(res.line_detected);
+            assert(!res.is_finished);
+        }
+
+        // 2. Propriete quadratique (degre 2) : theta(0.5) = 1/4 * theta(1.0)
+        {
+            PolynomialLineTracker tracker(1.0f, 0.0f, 0.0f); // kd=0, offset=0
+            // Position a 0.5 (Int4 dominant pur)
+            const float pos_half[5] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+            auto r_half = tracker.update(pos_half, 0.02f);
+            assert(near(r_half.line_position, 0.5f, 1e-3f));
+            assert(r_half.region == LineRegion::Inter_Int2_Int4);
+            // 45 * (0.5)^2 = 11.25 deg
+            assert(near(r_half.steer_degrees, 11.25f, 1e-2f));
+
+            // Position a 1.0 (Int5 extreme dominant pur)
+            tracker.reset();
+            const float pos_one[5] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+            auto r_one = tracker.update(pos_one, 0.02f);
+            assert(near(r_one.line_position, 1.0f, 1e-3f));
+            assert(r_one.region == LineRegion::Extreme_Int1_Int5);
+            // 45 * (1.0)^2 = 45.0 deg
+            assert(near(r_one.steer_degrees, 45.0f, 1e-2f));
+
+            // Verification du rapport quadratique : (0.5)^2 / (1.0)^2 = 0.25
+            assert(near(r_half.steer_degrees / r_one.steer_degrees, 0.25f, 1e-3f));
+        }
+
+        // 3. Symetrie a gauche (Int2 et Int1 negatifs)
+        {
+            PolynomialLineTracker tracker(1.0f, 0.0f, 0.0f);
+            const float pos_left_half[5] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f}; // Int2
+            auto r_l = tracker.update(pos_left_half, 0.02f);
+            assert(near(r_l.line_position, -0.5f, 1e-3f));
+            assert(near(r_l.steer_degrees, -11.25f, 1e-2f));
+            assert(r_l.region == LineRegion::Inter_Int2_Int4);
+
+            tracker.reset();
+            const float pos_left_extreme[5] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}; // Int1
+            auto r_le = tracker.update(pos_left_extreme, 0.02f);
+            assert(near(r_le.line_position, -1.0f, 1e-3f));
+            assert(near(r_le.steer_degrees, -45.0f, 1e-2f));
+            assert(r_le.region == LineRegion::Extreme_Int1_Int5);
+        }
+
+        // 4. Detection de la barre d'arret en T (>= 4 capteurs noirs)
+        {
+            PolynomialLineTracker tracker(1.0f, 0.0f, 0.0f);
+            const float t_stop[5] = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
+            auto r_stop = tracker.update(t_stop, 0.02f);
+            assert(r_stop.is_finished);
+        }
+
+        // 5. Integration dans FsmNavigator::step : deviation progressive sans seuil dur brutal
+        {
+            FsmNavigator nav;
+            nav.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
+
+            // Centre parfait
+            const float dark_center[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+            auto out_c = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_center, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            assert(near(out_c.desired_steering, 0.0f, 0.1f));
+
+            // Deviation progressive : Int3 diminue, Int4 augmente
+            const float dark_dev[5] = {0.0f, 0.0f, 0.4f, 0.8f, 0.0f};
+            auto out_dev = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_dev, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            assert(out_dev.desired_steering > 2.0f && out_dev.desired_steering < 20.0f);
+
+            // Virage serre : Int5 dominant
+            const float dark_sharp[5] = {0.0f, 0.0f, 0.0f, 0.2f, 0.9f};
+            auto out_sharp = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_sharp, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            assert(out_sharp.desired_steering > 20.0f && out_sharp.desired_steering <= 45.0f);
+
+            // Perte fugitive de signal : continuite douce et vitesse minimale de courbe
+            const float no_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            assert(near(out_lost.desired_velocity, 0.14f));
+            assert(out_lost.desired_steering > 0.0f); // Maintien continu
+        }
     }
 
     std::cout << "test_fsm_navigator: tous les tests passent" << std::endl;
