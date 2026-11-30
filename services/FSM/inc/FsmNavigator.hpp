@@ -57,6 +57,15 @@ public:
     static constexpr float MIN_CRUISE_SPEED = 0.05f;
     static constexpr float MAX_CRUISE_SPEED = 2.0f;
 
+    static constexpr float LINE_NOISE_FLOOR = 0.08f;
+    static constexpr float LINE_DARKNESS_GAMMA = 0.60f;
+    static constexpr float LINE_VISIBLE_THRESHOLD = 0.50f;
+    static constexpr float LINE_KP_SOFT_SCALE = 0.60f;
+    static constexpr float LINE_LOST_MAX_STEER_DEG = 15.0f;
+
+    /// Pré-traite les valeurs de noirceur [0, 1] pour élargir la sensibilité sur les bords.
+    static void shape_line_darkness(const float raw[5], float shaped[5]);
+
     /// Plafonne la vitesse pour pouvoir s'arreter a obstacle_stop_dist_cm sans depasser a_max (v = sqrt(2*a*d)).
     float limit_approach_speed(float desired_v, float current_dist_cm, float obstacle_stop_dist_cm) const;
 

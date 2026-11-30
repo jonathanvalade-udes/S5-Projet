@@ -250,6 +250,21 @@ int main() {
         assert(next == MachineStates::RightDeviation && steps >= 24 && steps <= 26);            // 0,5 s
     }
 
+    // Suivi doux sur les bords (S4=0.24, S5=0.70) et maintien borne (+/- 15 deg) en perte de ligne
+    {
+        using shared::fsm::MachineStates;
+        FsmNavigator gentle;
+        gentle.init(0.65f, 0.05f, 0.25f, 0.14f, 0.74f);
+        const float edge_dark[5] = {0.0f, 0.0f, 0.0f, 0.24f, 0.70f};
+        auto out_edge = gentle.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, edge_dark, false, 1.0f, 20.0f, 0.12f, 0.8f);
+        assert(out_edge.desired_steering > 10.0f && out_edge.desired_steering < 40.0f);
+
+        const float no_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        auto out_lost = gentle.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
+        assert(out_lost.desired_steering > 0.0f && out_lost.desired_steering <= FsmNavigator::LINE_LOST_MAX_STEER_DEG + 1e-3f);
+        assert(near(out_lost.desired_velocity, 0.14f));
+    }
+
     std::cout << "test_fsm_navigator: tous les tests passent" << std::endl;
     return 0;
 }

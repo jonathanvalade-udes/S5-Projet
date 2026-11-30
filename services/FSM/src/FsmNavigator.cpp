@@ -10,7 +10,7 @@ FsmNavigator::FsmNavigator() = default;
 void FsmNavigator::init(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel) {
     m_cruise_speed = cruise_speed;
     m_min_curve_speed = min_curve_speed;
-    m_line_controller = std::make_unique<LineFollowerController>(kp, kd, cruise_speed, min_curve_speed);
+    m_line_controller = std::make_unique<LineFollowerController>(kp * LINE_KP_SOFT_SCALE, kd, cruise_speed, min_curve_speed);
     m_motion_profiler = std::make_unique<MotionProfiler>(max_accel, cruise_speed);
 }
 
@@ -22,10 +22,17 @@ void FsmNavigator::update_controllers(float kp, float kd, float cruise_speed, fl
         m_motion_profiler->set_max_speed(cruise_speed);
     }
     if (m_line_controller) {
-        m_line_controller->set_kp(kp);
+        m_line_controller->set_kp(kp * LINE_KP_SOFT_SCALE);
         m_line_controller->set_kd(kd);
         m_line_controller->set_cruise_speed(cruise_speed);
         m_line_controller->set_min_curve_speed(min_curve_speed);
+    }
+}
+
+void FsmNavigator::shape_line_darkness(const float raw[5], float shaped[5]) {
+    for (int i = 0; i < 5; ++i) {
+        const float d = std::clamp(raw[i], 0.0f, 1.0f);
+        shaped[i] = (d < LINE_NOISE_FLOOR) ? 0.0f : std::pow(d, LINE_DARKNESS_GAMMA);
     }
 }
 
@@ -105,7 +112,16 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 m_line_controller->set_finish_detection(!m_obstacle_avoidance.is_finish_ignored());
             }
 
-            LineFollowerOutput line_out = m_line_controller ? m_line_controller->update_analog(line_darkness, dt) : LineFollowerOutput{};
+            float shaped_darkness[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            shape_line_darkness(line_darkness, shaped_darkness);
+
+            float max_shaped = 0.0f;
+            for (int i = 0; i < 5; ++i) {
+                if (shaped_darkness[i] > max_shaped) max_shaped = shaped_darkness[i];
+            }
+            const bool line_visible = (max_shaped >= LINE_VISIBLE_THRESHOLD);
+
+            LineFollowerOutput line_out = m_line_controller ? m_line_controller->update_analog(shaped_darkness, dt) : LineFollowerOutput{};
             out.desired_steering = line_out.steer_degrees;
 
             if (line_out.is_finished) {
@@ -118,10 +134,9 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 break;
             }
 
-            if (line_out.is_line_lost) {
-                // En perte de ligne dans un tournant, maintenir le braquage et la vitesse minimale
-                // jusqu'à réacquisition du ruban (aucun passage en Failure ni marche arrière)
-                out.desired_steering = m_last_steer_degrees;
+            if (!line_visible || line_out.is_line_lost) {
+                // En perte de ligne, maintenir un braquage doux borné à ±15° à vitesse minimale
+                out.desired_steering = std::clamp(m_last_steer_degrees, -LINE_LOST_MAX_STEER_DEG, LINE_LOST_MAX_STEER_DEG);
                 out.desired_velocity = min_curve_spd;
             } else {
                 out.desired_steering = line_out.steer_degrees;
