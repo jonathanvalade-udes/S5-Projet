@@ -46,6 +46,7 @@ void FsmNavigator::reset_controllers() {
     if (m_motion_profiler) m_motion_profiler->reset(0.0f);
     m_last_steer_degrees = 0.0f;
     m_last_lost_time_s = 0.0f;
+    m_tracked_time_s = 0.0f;
     m_state_timer = 0.0f;
     m_state_distance = 0.0f;
     m_course_finished = false;
@@ -118,7 +119,8 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             if (m_line_controller) {
                 m_line_controller->set_finish_detection(!m_obstacle_avoidance.is_finish_ignored());
             }
-            m_poly_tracker.set_finish_detection(!m_obstacle_avoidance.is_finish_ignored());
+            m_poly_tracker.set_finish_detection(!m_obstacle_avoidance.is_finish_ignored() &&
+                                                m_tracked_time_s >= FINISH_MIN_TRACKED_S);
 
             float shaped_darkness[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             shape_line_darkness(line_darkness, shaped_darkness);
@@ -151,6 +153,7 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 std::cout << "[FsmNavigator] Ligne retrouvee apres " << m_last_lost_time_s << " s" << std::endl;
             }
             m_last_lost_time_s = track_res.lost_time_s;
+            m_tracked_time_s = track_res.line_detected ? m_tracked_time_s + dt : 0.0f;
 
             out.desired_steering = track_res.steer_degrees;
             m_last_steer_degrees = track_res.steer_degrees;
@@ -191,8 +194,10 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 const float obstacle_check_dist = obstacle_stop_dist_cm + m_tuning.avoid_margin_cm;
                 if (current_dist_cm <= obstacle_check_dist) {
                     set_transition(avoid_side < 0.0f ? shared::fsm::MachineStates::LeftDeviation : shared::fsm::MachineStates::RightDeviation);
-                    float trim = m_line_controller ? m_line_controller->steering_trim() * 45.0f : 0.0f;
-                    m_obstacle_avoidance.reset(trim, current_dist_cm / 100.0f);
+                    // Pas de correction de braquage apprise : le biais des roues est deja compense par STEERING_OFFSET (service
+                    // Motors). L'ajouter ici le comptait deux fois et, borne a +-45 deg, rendait la manoeuvre asymetrique
+                    // (gauche : 42/45/45 deg au lieu de 45/45/45), ce qui envoyait la voiture dans l'obstacle a gauche.
+                    m_obstacle_avoidance.reset(0.0f, current_dist_cm / 100.0f);
                     m_obstacle_avoidance.set_ignore_finish(1.0f);
                 } else {
                     set_transition(shared::fsm::MachineStates::LineFollowingForward);

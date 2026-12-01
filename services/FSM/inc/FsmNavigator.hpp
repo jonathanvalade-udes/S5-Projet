@@ -56,6 +56,10 @@ public:
     /// faire tomber la bille. Une coupure brusque a pleine vitesse la ferait tomber.
     static bool must_cut_power(shared::fsm::MachineStates state, bool req_emergency);
 
+    /// La barre d'arrivee n'est acceptee que si la ligne est suivie sans interruption depuis au moins ce temps (s) : une ligne
+    /// recoupee en biais (virage, apres un evitement) allume aussi 4 capteurs, mais juste apres une perte de ligne.
+    static constexpr float FINISH_MIN_TRACKED_S = 0.5f;
+
     /// Valeur par defaut de LINE_LOST_TIMEOUT_S et bornes acceptees (s).
     static constexpr float DEFAULT_LINE_LOST_TIMEOUT_S = 10.0f;
     static constexpr float MAX_LINE_LOST_TIMEOUT_S = 120.0f;
@@ -92,6 +96,7 @@ private:
     float m_min_curve_speed{0.17f};
     float m_line_lost_timeout_s{DEFAULT_LINE_LOST_TIMEOUT_S};
     float m_last_lost_time_s{0.0f};   // duree de perte de ligne du cycle precedent (pour journaliser la reprise)
+    float m_tracked_time_s{0.0f};     // duree depuis laquelle la ligne est vue sans interruption
     float m_last_steer_degrees{0.0f};
     float m_state_timer{0.0f};
     float m_state_distance{0.0f};

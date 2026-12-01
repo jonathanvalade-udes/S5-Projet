@@ -393,6 +393,18 @@ int main() {
             const float wide[5] = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
             const auto wide_res = no_finish.update(wide, 0.02f);
             assert(!wide_res.is_finished && wide_res.line_detected);
+
+            // La barre d'arrivee n'est acceptee qu'apres 0,5 s de suivi sans interruption (une ligne recoupee en biais l'imite)
+            FsmNavigator bar;
+            bar.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
+            bar.set_line_lost_timeout(0.0f);
+            const float t_bar[5] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+            for (int i = 0; i < 10; ++i) lost_step(bar, no_line);                                 // ligne perdue
+            for (int i = 0; i < 10; ++i) assert(!lost_step(bar, t_bar).state_changed);           // 4+ capteurs juste apres : ignore
+            for (int i = 0; i < 10; ++i) lost_step(bar, no_line);
+            for (int i = 0; i < 30; ++i) lost_step(bar, seen_line);                              // 0,6 s de suivi stable
+            const auto at_bar = lost_step(bar, t_bar);
+            assert(at_bar.state_changed && at_bar.next_state == MachineStates::Stopped);         // la vraie barre est reconnue
         }
     }
 
