@@ -49,6 +49,10 @@ public:
     void set_kd(float kd) { m_kd = std::max(0.0f, kd); }
     float get_kd() const { return m_kd; }
 
+    /// Active ou non la detection de la barre d'arrivee. Desactivee (juste apres un evitement, ou ligne perdue) : la voiture recoupe
+    /// le ruban en biais, plusieurs capteurs voient du noir a la fois, et ce n'est pas la barre : on calcule alors la position normalement.
+    void set_finish_detection(bool enabled) { m_finish_detection = enabled; }
+
     /// Constante de temps (s) de l'amortissement de la derniere position quand la ligne est perdue. 0 = on la garde.
     void set_lost_tau(float tau_s) { m_lost_tau_s = std::max(0.0f, tau_s); }
     float get_lost_tau() const { return m_lost_tau_s; }
@@ -72,7 +76,7 @@ public:
         }
 
         // 1. Detection barre d'arret terminale en T (au moins 4 capteurs actifs)
-        if (dark_count >= 4 || total >= 3.6f) {
+        if (m_finish_detection && (dark_count >= 4 || total >= 3.6f)) {
             res.is_finished = true;
             res.steer_degrees = m_offset;
             return res;
@@ -133,6 +137,7 @@ private:
     float m_kp_scale{1.0f};
     float m_kd{0.05f};
     float m_offset{0.0f};
+    bool m_finish_detection{true};
     float m_lost_tau_s{0.0f};
     float m_lost_time_s{0.0f};
     float m_filtered_pos{0.0f};

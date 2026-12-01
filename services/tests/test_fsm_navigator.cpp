@@ -386,6 +386,13 @@ int main() {
             no_guard.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
             no_guard.set_line_lost_timeout(0.0f);
             for (int i = 0; i < 3000; ++i) assert(!lost_step(no_guard, no_line).state_changed);
+
+            // Detection de la barre d'arrivee desactivee : 4 capteurs noirs donnent une position normale, pas une fin de parcours
+            PolynomialLineTracker no_finish(1.0f, 0.0f, 0.0f);
+            no_finish.set_finish_detection(false);
+            const float wide[5] = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
+            const auto wide_res = no_finish.update(wide, 0.02f);
+            assert(!wide_res.is_finished && wide_res.line_detected);
         }
     }
 

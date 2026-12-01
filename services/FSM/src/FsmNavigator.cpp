@@ -118,6 +118,7 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             if (m_line_controller) {
                 m_line_controller->set_finish_detection(!m_obstacle_avoidance.is_finish_ignored());
             }
+            m_poly_tracker.set_finish_detection(!m_obstacle_avoidance.is_finish_ignored());
 
             float shaped_darkness[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             shape_line_darkness(line_darkness, shaped_darkness);

@@ -81,7 +81,20 @@ Tout reste dans le service FSM ; aucune bibliothèque partagée touchée.
 | idem | droite, réalisme, 2 essais | 1 tour complet (4,42 m) ; 1 arrêt à 2,74 m (arrêt précoce probable) |
 | idem | gauche, réalisme | **Échec** : ligne retrouvée une fois, puis perdue ; les roues restent à 23,5° et le robot tourne en rond 50 s |
 
-**Conclusion** : garder la dernière position mesurée quand la ligne est perdue règle le cas nominal (le robot revient vers la ligne au lieu de se redresser), mais « garder pour toujours » fait tourner en rond quand la ligne n'est pas retrouvée. Prochaines pistes, sans angle fixe : (1) limiter le temps de perte (`LINE_LOST_DECAY_S`, puis balayage ou arrêt sûr) ; (2) vérifier l'arrêt précoce après évitement (seuil de la barre d'arrivée).
+**Ligne perdue trop longtemps : arrêt d'urgence (fait, commit `efc1f66`)** : nouvelle clé `LINE_LOST_TIMEOUT_S` dans `fsm.conf` (10 s par défaut, 0 = désactivé, modifiable à chaud). Au-delà, le FSM passe en `Failure` avec arrêt d'urgence au lieu de rouler ou tourner en rond. Les reprises normales après un évitement durent de 0,5 à 6,7 s en simulation : 10 s laisse de la marge. Le journal du FSM affiche « Ligne retrouvée après X s » à chaque reprise ; sur le robot, utiliser ces valeurs pour ajuster la limite. Ce que ça change dans les essais ci-dessus : le cas « tourne en rond 50 s » (gauche, réalisme) se termine maintenant par un arrêt après 10 s.
+
+**Essais après ce correctif** (simulation) :
+
+| Cas | Résultat |
+| :--- | :--- |
+| Droite, sans réalisme | Évitement + ligne retrouvée, 2e obstacle atteint à 4,7 m (stable sur 4 essais) |
+| Droite, réalisme (6 essais) | Variable : 1 tour complet, 2 arrêts précoces à 2,7–2,8 m, 3 `Failure` « ligne perdue 10 s » vers 4,6 m |
+| Gauche, sans réalisme | 1 tour complet, puis 3 échecs : l'évitement abandonne (`7→9`, ruban non retrouvé dans les 3,5 s de l'étape 12), sans toucher l'obstacle |
+| Gauche, réalisme | Même échec de l'évitement |
+
+Ces échecs montrent que le problème restant est **la reprise de la ligne après l'évitement** : la voiture recoupe le ruban en biais, le voit à peine, puis roule presque droit. Le suiveur polynomial plafonne à ≈ 26° quand la ligne est au bord (`45° · x² · 0,58`), ce qui est peut-être trop peu pour se réaligner. Piste testée et abandonnée : ignorer la barre d'arrivée après une perte de ligne (l'arrêt précoce disparaît, mais les `Failure` restent). Pistes ouvertes : (1) régler `AVOID_RETURN_TIME_S` / angles pour l'évitement à gauche ; (2) renforcer le braquage à la reprise ; (3) savoir où se trouve la barre d'arrivée sur `parcours2` pour reconnaître un arrêt précoce. À trancher sur le robot, où les capteurs réels se comportent différemment.
+
+**Conclusion (première expérience)** : garder la dernière position mesurée quand la ligne est perdue règle le cas nominal (le robot revient vers la ligne au lieu de se redresser), mais « garder pour toujours » fait tourner en rond quand la ligne n'est pas retrouvée. Prochaines pistes, sans angle fixe : (1) limiter le temps de perte (`LINE_LOST_DECAY_S`, puis balayage ou arrêt sûr) ; (2) vérifier l'arrêt précoce après évitement (seuil de la barre d'arrivée).
 
 **Attention WSL** : l'horloge de WSL retarde d'environ 5 h sur Windows, donc `make` peut croire un binaire à jour après une modification de fichier. Après un changement d'en-tête, recompiler avec `cmake --build ~/picar-build --target FSM --clean-first`.
 
