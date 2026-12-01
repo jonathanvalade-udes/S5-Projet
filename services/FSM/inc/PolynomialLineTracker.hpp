@@ -47,6 +47,10 @@ public:
     void set_kd(float kd) { m_kd = std::max(0.0f, kd); }
     float get_kd() const { return m_kd; }
 
+    /// Constante de temps (s) de l'amortissement de la derniere position quand la ligne est perdue. 0 = on la garde.
+    void set_lost_tau(float tau_s) { m_lost_tau_s = std::max(0.0f, tau_s); }
+    float get_lost_tau() const { return m_lost_tau_s; }
+
     void set_offset(float offset) { m_offset = std::clamp(offset, -15.0f, 15.0f); }
     float get_offset() const { return m_offset; }
 
@@ -85,9 +89,10 @@ public:
                 m_filtered_pos += ALPHA * (raw_pos - m_filtered_pos);
             }
         } else {
-            // Signal tres faible : persistance amortie sans decrochage brutal
+            // Ligne perdue : on garde la derniere position mesuree (la ligne est de ce cote) pour continuer a braquer vers elle.
+            // Un amortissement vers zero (m_lost_tau_s > 0) redresserait les roues et la voiture s'eloignerait de la ligne.
             res.line_detected = false;
-            m_filtered_pos *= (1.0f - 0.5f * dt);
+            if (m_lost_tau_s > 0.0f) m_filtered_pos *= std::max(0.0f, 1.0f - dt / m_lost_tau_s);
         }
 
         res.line_position = std::clamp(m_filtered_pos, -1.0f, 1.0f);
@@ -123,6 +128,7 @@ private:
     float m_kp_scale{1.0f};
     float m_kd{0.05f};
     float m_offset{0.0f};
+    float m_lost_tau_s{0.0f};
     float m_filtered_pos{0.0f};
     float m_last_pos{0.0f};
     bool m_has_history{false};

@@ -342,6 +342,22 @@ int main() {
             auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
             assert(near(out_lost.desired_velocity, 0.14f));
             assert(out_lost.desired_steering > 0.0f); // Maintien continu
+
+            // Tant que la ligne n'est pas revue, la derniere position mesuree est gardee : les roues ne se redressent pas
+            services::FsmNavOutput out_still = out_lost;
+            for (int i = 0; i < 250; ++i) {
+                out_still = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            }
+            assert(near(out_still.desired_steering, out_lost.desired_steering, 0.01f));
+
+            // Un amortissement (constante de temps reglable) ramene progressivement les roues vers le centre
+            PolynomialLineTracker fading(1.0f, 0.0f, 0.0f);
+            fading.set_lost_tau(1.0f);
+            const float edge_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+            const float steer_seen = fading.update(edge_line, 0.02f).steer_degrees;
+            float steer_lost = steer_seen;
+            for (int i = 0; i < 100; ++i) steer_lost = fading.update(no_line, 0.02f).steer_degrees;   // 2 s sans ligne
+            assert(steer_lost < 0.2f * steer_seen);
         }
     }
 

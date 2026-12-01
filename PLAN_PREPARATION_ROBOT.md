@@ -40,7 +40,8 @@ Légende : `[ ]` à faire · `[x]` fait · **Critère** = ce qui doit être vrai
 ## Phase 1 : vérifications hors robot (≈ 45 min)
 
 ### 1.1 Tests automatiques
-- [ ] `cd services && ./build.sh --test` : les 9 tests `ctest` passent (filters, ipc, control, sim_bridge, i2c, telemetry, service_manager, peripherals, fsm_navigator).
+- [x] `ctest` (sous WSL) : 8 tests sur 9 passent ; `test_telemetry` échoue (écriture USB désactivée, voir résultats plus bas).
+- [ ] `cd services && ./build.sh --test` sous Docker (chemin officiel) : à refaire.
 - Repli sans Docker : sous WSL, `cmake -S services -B ~/picar-build && cmake --build ~/picar-build -j && ctest --test-dir ~/picar-build`.
 
 ### 1.2 Simulation Godot avec le suiveur polynomial
@@ -58,12 +59,31 @@ Tout reste dans le service FSM ; aucune bibliothèque partagée touchée.
 | a | **Perte de ligne** : le suiveur garde son ancien braquage, qui ne s'atténue qu'avec une constante de temps de 2 s. En plus, la ligne est « détectée » dès que la somme des noirceurs dépasse 0,05, donc un seul capteur bruité compte comme une ligne. | Pas d'angle plafond fixe. (1) Détecter la ligne avec un seuil de noirceur (une valeur de capteur, pas un angle). (2) Faire décroître la dernière position connue avec une constante de temps réglable (`LINE_LOST_DECAY_S` dans `fsm.conf`). Le braquage reste proportionnel à cette position. |
 | b | Après un évitement, l'historique du suiveur est périmé : la première commande peut recevoir un à-coup de dérivée (jusqu'à ≈ 16°). | Remettre le suiveur à zéro au retour en suivi de ligne. |
 | c | **Capteurs figés** : si le service Sensors se bloque, le FSM lit les anciennes valeurs sans fin ; le chien de garde de 250 ms ne se déclenche jamais. | Compter les cycles où l'horodatage de publication (`getLastRefresh()`) ne change pas, et passer en `Failure` au-delà de 250 ms. |
-| d | **Reprise après Failure/Abort** : seul un ordre IPC (client web) réarme le robot ; le bouton physique est ignoré. | Option : accepter le bouton Start aussi depuis `Failure` et `Abort`. À décider. |
+| d | ~~Reprise après Failure/Abort par le bouton physique~~ | **Abandonné** : le bouton fonctionne, on n'y touche pas. |
 | e | Code mort laissé par le changement de suiveur (`m_last_steer_degrees`, `LINE_VISIBLE_THRESHOLD`, `LINE_LOST_MAX_STEER_DEG`, paramètre `reverse_speed`). | Nettoyage à faire avec (a). |
 
 - [ ] Pour chaque correction acceptée : test unitaire dans `services/tests/test_fsm_navigator.cpp`, puis relancer 1.1 et 1.2.
 
 **Critère** : tests verts, trois tours en simulation, aucune régression sur l'évitement.
+
+### Résultats de la phase 1 (1er décembre)
+
+**Tests (WSL)** : 8 tests sur 9 passent. `test_telemetry` échoue (`found_usb_file`) : l'écriture USB est désactivée dans `TelemetryService` depuis le commit `8a638f9` (« cleanup », 5 nov.) alors que le test l'attend encore. Sans lien avec le suivi de ligne ; à régler (réactiver ou adapter le test) avant de parler de « 9 tests verts ».
+
+**Simulation headless** (Godot 4.7.2 `--headless -- --optuna`, scène actuelle : départ sur `parcours2`, deux obstacles) :
+
+| Version du suiveur | Cas | Résultat |
+| :--- | :--- | :--- |
+| Polynomial `0a7956c` (position amortie, constante de temps 2 s) | droite | **Échec** : l'évitement réussit, mais après la ligne retrouvée le robot la perd, les roues se redressent et il roule droit 60 s sur le sol blanc (14 m) |
+| Ancien suiveur `7bc99ce` (plafond 15°) | droite | La ligne est retrouvée, puis arrêt à 2,85 m (barre d'arrivée détectée) |
+| Polynomial + dernière position gardée (expérience) | droite, sans réalisme, 3 essais | Évitement et ligne retrouvée à chaque fois, puis 2e obstacle atteint à 4,75 m (2e évitement amorcé) |
+| idem | gauche, sans réalisme | Tour complet, arrêt à la barre (4,06 m, 20 s) |
+| idem | droite, réalisme, 2 essais | 1 tour complet (4,42 m) ; 1 arrêt à 2,74 m (arrêt précoce probable) |
+| idem | gauche, réalisme | **Échec** : ligne retrouvée une fois, puis perdue ; les roues restent à 23,5° et le robot tourne en rond 50 s |
+
+**Conclusion** : garder la dernière position mesurée quand la ligne est perdue règle le cas nominal (le robot revient vers la ligne au lieu de se redresser), mais « garder pour toujours » fait tourner en rond quand la ligne n'est pas retrouvée. Prochaines pistes, sans angle fixe : (1) limiter le temps de perte (`LINE_LOST_DECAY_S`, puis balayage ou arrêt sûr) ; (2) vérifier l'arrêt précoce après évitement (seuil de la barre d'arrivée).
+
+**Attention WSL** : l'horloge de WSL retarde d'environ 5 h sur Windows, donc `make` peut croire un binaire à jour après une modification de fichier. Après un changement d'en-tête, recompiler avec `cmake --build ~/picar-build --target FSM --clean-first`.
 
 ---
 
