@@ -45,6 +45,7 @@ void FsmNavigator::reset_controllers() {
     if (m_line_controller) m_line_controller->reset();
     if (m_motion_profiler) m_motion_profiler->reset(0.0f);
     m_last_steer_degrees = 0.0f;
+    m_last_lost_time_s = 0.0f;
     m_state_timer = 0.0f;
     m_state_distance = 0.0f;
     m_course_finished = false;
@@ -137,6 +138,18 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
                 set_transition(shared::fsm::MachineStates::CollisionRisk);
                 break;
             }
+
+            if (m_line_lost_timeout_s > 0.0f && track_res.lost_time_s >= m_line_lost_timeout_s) {
+                std::cerr << "[FsmNavigator] Ligne perdue depuis " << track_res.lost_time_s << " s (limite "
+                          << m_line_lost_timeout_s << " s) -> Failure" << std::endl;
+                set_transition(shared::fsm::MachineStates::Failure);
+                out.req_emergency = true;
+                break;
+            }
+            if (track_res.line_detected && m_last_lost_time_s >= 0.5f) {
+                std::cout << "[FsmNavigator] Ligne retrouvee apres " << m_last_lost_time_s << " s" << std::endl;
+            }
+            m_last_lost_time_s = track_res.lost_time_s;
 
             out.desired_steering = track_res.steer_degrees;
             m_last_steer_degrees = track_res.steer_degrees;

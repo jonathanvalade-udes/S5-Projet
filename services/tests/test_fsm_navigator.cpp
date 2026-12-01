@@ -358,6 +358,34 @@ int main() {
             float steer_lost = steer_seen;
             for (int i = 0; i < 100; ++i) steer_lost = fading.update(no_line, 0.02f).steer_degrees;   // 2 s sans ligne
             assert(steer_lost < 0.2f * steer_seen);
+
+            // Ligne perdue trop longtemps : arret d'urgence (Failure) ; chaque fois que la ligne est revue, le compteur repart de zero
+            auto lost_step = [&](FsmNavigator& n, const float darkness[5]) {
+                return n.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, darkness, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            };
+            const float seen_line[5] = {0.0f, 0.0f, 0.0f, 0.8f, 0.0f};
+            FsmNavigator guard;
+            guard.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
+            guard.set_line_lost_timeout(2.0f);
+            for (int i = 0; i < 70; ++i) assert(!lost_step(guard, no_line).state_changed);    // 1,4 s sans ligne
+            assert(!lost_step(guard, seen_line).state_changed);                              // ligne revue : compteur a zero
+            for (int i = 0; i < 70; ++i) assert(!lost_step(guard, no_line).state_changed);    // encore 1,4 s : toujours sous la limite
+            lost_step(guard, seen_line);
+            int steps_to_failure = -1;
+            for (int i = 1; i <= 300; ++i) {
+                const auto o = lost_step(guard, no_line);
+                if (o.state_changed) {
+                    assert(o.next_state == MachineStates::Failure && o.req_emergency);
+                    steps_to_failure = i;
+                    break;
+                }
+            }
+            assert(steps_to_failure >= 99 && steps_to_failure <= 101);                       // 2 s de perte = 100 pas de 20 ms
+
+            FsmNavigator no_guard;                                                           // limite 0 = desactivee
+            no_guard.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
+            no_guard.set_line_lost_timeout(0.0f);
+            for (int i = 0; i < 3000; ++i) assert(!lost_step(no_guard, no_line).state_changed);
         }
     }
 

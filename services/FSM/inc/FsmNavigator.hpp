@@ -38,6 +38,10 @@ public:
     /// Reglages de l'approche d'un obstacle : distance de ralentissement, marge avant l'evitement, attente apres l'arret.
     void set_obstacle_tuning(const ObstacleTuning& tuning) { m_tuning = tuning; }
 
+    /// Duree maximale (s) sans voir la ligne en suivi de ligne : au-dela, arret d'urgence (Failure) au lieu de rouler a l'aveugle.
+    /// 0 = desactive.
+    void set_line_lost_timeout(float seconds) { m_line_lost_timeout_s = std::max(0.0f, seconds); }
+
     void reset_controllers();
     PolynomialLineTracker& get_line_tracker() { return m_poly_tracker; }
     const PolynomialLineTracker& get_line_tracker() const { return m_poly_tracker; }
@@ -51,6 +55,10 @@ public:
     /// partie : a l'arrivee (ou en pause) le profil de vitesse freine progressivement (acceleration maximale), ce qui evite de
     /// faire tomber la bille. Une coupure brusque a pleine vitesse la ferait tomber.
     static bool must_cut_power(shared::fsm::MachineStates state, bool req_emergency);
+
+    /// Valeur par defaut de LINE_LOST_TIMEOUT_S et bornes acceptees (s).
+    static constexpr float DEFAULT_LINE_LOST_TIMEOUT_S = 10.0f;
+    static constexpr float MAX_LINE_LOST_TIMEOUT_S = 120.0f;
 
     /// Puissance (%) a la vitesse de croisiere. 50 = reference validee (environ 0,32 m/s) sur laquelle l'evitement est calibre.
     static constexpr float REFERENCE_POWER_PCT = 50.0f;
@@ -82,6 +90,8 @@ private:
 
     float m_cruise_speed{0.35f};
     float m_min_curve_speed{0.17f};
+    float m_line_lost_timeout_s{DEFAULT_LINE_LOST_TIMEOUT_S};
+    float m_last_lost_time_s{0.0f};   // duree de perte de ligne du cycle precedent (pour journaliser la reprise)
     float m_last_steer_degrees{0.0f};
     float m_state_timer{0.0f};
     float m_state_distance{0.0f};

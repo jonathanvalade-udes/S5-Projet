@@ -18,6 +18,7 @@ struct LineTrackingResult {
     LineRegion region{LineRegion::Central_Int3};
     bool line_detected{false};
     bool is_finished{false};
+    float lost_time_s{0.0f};   // duree (s) depuis laquelle la ligne n'est plus vue (0 tant qu'elle est vue)
 };
 
 /**
@@ -39,6 +40,7 @@ public:
         m_filtered_pos = 0.0f;
         m_last_pos = 0.0f;
         m_has_history = false;
+        m_lost_time_s = 0.0f;
     }
 
     void set_kp_scale(float scale) { m_kp_scale = std::max(0.1f, scale); }
@@ -80,6 +82,7 @@ public:
         if (total > 0.05f) {
             float raw_pos = weighted / total;
             res.line_detected = true;
+            m_lost_time_s = 0.0f;
 
             if (!m_has_history) {
                 m_filtered_pos = raw_pos;
@@ -92,9 +95,11 @@ public:
             // Ligne perdue : on garde la derniere position mesuree (la ligne est de ce cote) pour continuer a braquer vers elle.
             // Un amortissement vers zero (m_lost_tau_s > 0) redresserait les roues et la voiture s'eloignerait de la ligne.
             res.line_detected = false;
+            m_lost_time_s += dt;
             if (m_lost_tau_s > 0.0f) m_filtered_pos *= std::max(0.0f, 1.0f - dt / m_lost_tau_s);
         }
 
+        res.lost_time_s = m_lost_time_s;
         res.line_position = std::clamp(m_filtered_pos, -1.0f, 1.0f);
         float abs_x = std::abs(res.line_position);
 
@@ -129,6 +134,7 @@ private:
     float m_kd{0.05f};
     float m_offset{0.0f};
     float m_lost_tau_s{0.0f};
+    float m_lost_time_s{0.0f};
     float m_filtered_pos{0.0f};
     float m_last_pos{0.0f};
     bool m_has_history{false};

@@ -87,6 +87,10 @@ bool FSM::init() {
     m_reverse_speed         = m_ipc_handler.get_float("REVERSE_SPEED", m_reverse_speed);
     m_avoid_side            = m_ipc_handler.get_float("AVOID_SIDE", m_avoid_side);
     apply_avoid_side_env(m_avoid_side);
+    m_line_lost_timeout_s   = std::clamp(m_ipc_handler.get_float("LINE_LOST_TIMEOUT_S", m_line_lost_timeout_s),
+                                         0.0f, FsmNavigator::MAX_LINE_LOST_TIMEOUT_S);
+    m_navigator.set_line_lost_timeout(m_line_lost_timeout_s);
+    std::cout << "[FSM] Ligne perdue : arret d'urgence apres " << m_line_lost_timeout_s << " s sans la voir (0 = desactive)" << std::endl;
     // Reglages de l'evitement (12 etapes) : chaque cle AVOID_* est lue dans fsm.conf et bornee
     for (const auto& field : AvoidanceSettings::fields()) {
         m_avoid.set(field.key, m_ipc_handler.get_float(field.key, m_avoid.get(field.key)));
@@ -274,6 +278,12 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (key == "REVERSE_SPEED") {
         m_reverse_speed = std::clamp(value, 0.01f, 1.0f);
         m_ipc_handler.set_float("REVERSE_SPEED", m_reverse_speed);
+        return true;
+    }
+    if (key == "LINE_LOST_TIMEOUT_S") {
+        m_line_lost_timeout_s = std::clamp(value, 0.0f, FsmNavigator::MAX_LINE_LOST_TIMEOUT_S);
+        m_ipc_handler.set_float("LINE_LOST_TIMEOUT_S", m_line_lost_timeout_s);
+        m_navigator.set_line_lost_timeout(m_line_lost_timeout_s);
         return true;
     }
     if (key == "AVOID_SIDE") {

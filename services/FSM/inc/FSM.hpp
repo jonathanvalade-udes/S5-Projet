@@ -41,6 +41,7 @@ private:
     float m_obstacle_stop_dist_cm{picar::constants::DEFAULT_OBSTACLE_STOP_DIST_CM};
     float m_reverse_speed{picar::constants::DEFAULT_REVERSE_SPEED};
     float m_avoid_side{1.0f};
+    float m_line_lost_timeout_s{FsmNavigator::DEFAULT_LINE_LOST_TIMEOUT_S};   // LINE_LOST_TIMEOUT_S : ligne perdue plus longtemps -> Failure (0 = desactive)
     float m_max_power_pct{FsmNavigator::REFERENCE_POWER_PCT};   // puissance moteur (%) quand la vitesse atteint la croisiere
     AvoidanceSettings m_avoid;   // reglages de l'evitement d'obstacle : angles, durees et vitesses des 12 etapes (cles AVOID_*)
     ObstacleTuning m_obstacle_tuning;   // approche d'un obstacle : distance de ralentissement, marge, attente (cles OBSTACLE_*)
