@@ -75,7 +75,9 @@ const fsmCpp = read('services/FSM/src/FSM.cpp');
 const sensorsCpp = read('services/Sensors/src/Sensors.cpp');
 const navHeader = read('services/FSM/inc/FsmNavigator.hpp');
 const accelerationLimit = (key) => Number(navHeader.match(new RegExp(key + ' = ([0-9.]+)f'))[1]);
+const pauseLimit = (key) => Number(avoidHeader.match(new RegExp(key + ' = ([0-9.]+)f'))[1]);
 const robotLimits = {
+    'FSM.AVOID_POST_REVERSE_WAIT_S': [pauseLimit('MIN_POST_REVERSE_WAIT_S'), pauseLimit('MAX_POST_REVERSE_WAIT_S')],
     'FSM.MAX_ACCELERATION': [accelerationLimit('MIN_ACCELERATION'), accelerationLimit('CUP_ACCEL_LIMIT')],
     'FSM.SPEED_MPS': [minimumSpeed, maximumSpeed],
     'FSM.HZ': (() => { const m = fsmCpp.match(/m_hz = std::clamp\(static_cast<int>\(value\), (\d+), (\d+)\)/); return m && [parseInt(m[1]), parseInt(m[2])]; })(),
@@ -150,6 +152,10 @@ for (const key of [...avoidHeader.matchAll(/\{"(AVOID_[A-Z0-9_]+)"/g), ...tuning
 const speedControls = PARAMS.filter((p) => p.group === 'speed' && p.unit === 'm/s');
 check(speedControls.length === 1 && speedControls[0].key === 'SPEED_MPS', 'un seul réglage de vitesse est attendu');
 check(speedControls[0]?.rejectOutsideHard, 'SPEED_MPS doit refuser les valeurs hors limites');
+const pause = PARAMS.find((p) => p.key === 'AVOID_POST_REVERSE_WAIT_S');
+check(pause?.unit === 's' && pause.group === 'avoid' && pause.rejectOutsideHard && !pause.live &&
+    pause.def === pauseLimit('DEFAULT_POST_REVERSE_WAIT_S'),
+    'la pause après le recul attend un réglage borné en secondes, sans confirmation télémétrique');
 const acceleration = PARAMS.find((p) => p.key === 'MAX_ACCELERATION');
 check(acceleration?.rejectOutsideHard && !acceleration.readOnly && acceleration.live === 'fsm.config.max_acceleration',
     'la limite d’accélération doit être modifiable et confirmée par la télémétrie');
@@ -199,7 +205,32 @@ async function checkAccelerationFlow() {
     assert.match(run('speedState.hint.textContent'), /0.735/);
 }
 
-checkAccelerationFlow().then(() => {
+async function checkPostReversePauseFlow() {
+    const assert = require('node:assert/strict');
+    const requests = [];
+    sandbox.fetch = async (url, options) => {
+        requests.push([url, JSON.parse(options.body)]);
+        return { ok: true, json: async () => ({}) };
+    };
+    const run = (code) => vm.runInContext(code, sandbox);
+    run(`
+        const pauseParam = PARAMS.find((p) => p.key === 'AVOID_POST_REVERSE_WAIT_S');
+        const pauseState = {
+            p: pauseParam, input: { value: '0.50', classList: { toggle() {} } },
+            row: { classList: { remove() {} } }, hint: {}, live: {}, touched: true
+        };
+        paramState[paramId(pauseParam)] = pauseState;
+    `);
+    await run('applyParam(pauseParam)');
+    assert.deepEqual(requests[0], ['/api/command', { service: 'FSM', key: 'AVOID_POST_REVERSE_WAIT_S', value: 0.5 }]);
+    assert.match(run('pauseState.live.textContent'), /Demande envoyée.*Application non confirmée/);
+    run("pauseState.input.value = '5.01'");
+    await run('applyParam(pauseParam)');
+    assert.equal(requests.length, 1);
+    assert.match(run('pauseState.hint.textContent'), /0 à 5 s/);
+}
+
+checkAccelerationFlow().then(checkPostReversePauseFlow).then(() => {
     if (failures > 0) process.exitCode = 1;
     else console.log('test_params_catalogue : tous les tests passent');
 }).catch((error) => {

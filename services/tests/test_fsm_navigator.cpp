@@ -80,12 +80,14 @@ int main() {
         const float line[5] = {0, 0, 1, 0, 0};
         const int steps[] = {1, 3, 5, 7, 8, 10, 12};
         const float angles[] = {0, 45, 0, -45, 0, -45, 0};
-        const AvoidanceSettings cfg;
+        AvoidanceSettings cfg;
+        cfg.post_reverse_wait_s = 0.0f;
         const float distances[] = {cfg.reverse_dist_m, cfg.turn_away_dist_m, cfg.diag_dist_m,
                                    cfg.turn_opposite_dist_m, cfg.parallel_dist_m, cfg.turn_to_line_dist_m};
 
         for (float speed : {0.16f, 0.24f}) {
             ObstacleAvoidance avoid;
+            avoid.set_settings(cfg);
             avoid.reset(0.0f);
             float steer = 0.0f;
             float target = 0.0f;
@@ -95,15 +97,17 @@ int main() {
                 for (int n = 0; n < 100; ++n) {
                     assert(avoid.update(1.0f, dt, no_line, -direction * speed, speed, steer, target) == Result::Running);
                     assert(avoid.get_step() == steps[seg]);
-                    const float expected_steer = seg == 1 ? 0.0f : angles[seg];
-                    assert(near(steer, expected_steer) && near(target, direction * speed));
+                    assert(near(steer, angles[seg]) && near(target, direction * speed));
                 }
                 int cycles = 0;
                 do {
                     assert(avoid.update(1.0f, dt, no_line, direction * speed, speed, steer, target) == Result::Running);
-                    if (avoid.get_step() == steps[seg]) assert(near(steer, angles[seg]));
                     ++cycles;
-                } while (avoid.get_step() == steps[seg] && cycles < 1000);
+                } while (avoid.get_step() == steps[seg] && target != 0.0f && cycles < 1000);
+                if (seg == 0) {
+                    assert(near(target, 0.0f) && near(steer, 0.0f));
+                    assert(avoid.update(1.0f, dt, no_line, 0.0f, speed, steer, target) == Result::Running);
+                }
                 assert(avoid.get_step() == steps[seg + 1]);
                 const float distance = cycles * dt * speed;
                 assert(distance + 1e-5f >= distances[seg]);
@@ -134,6 +138,75 @@ int main() {
         assert(near(tunable.parallel_dist_m, 0.25f));
         assert(!tunable.set("AVOID_DIAG_SPEED", 0.30f));
         assert(!tunable.set("AVOID_RETURN_SPEED", 0.30f));
+    }
+
+    // La pause démarre au premier zéro, et une mise à jour ne touche que la manœuvre suivante.
+    {
+        using services::AvoidanceSettings;
+        using services::ObstacleAvoidance;
+        using Result = ObstacleAvoidance::DeviationResult;
+        assert(near(AvoidanceSettings{}.post_reverse_wait_s, 0.20f));
+        assert(AvoidanceSettings::valid_post_reverse_wait(0.0f));
+        assert(AvoidanceSettings::valid_post_reverse_wait(5.0f));
+        assert(!AvoidanceSettings::valid_post_reverse_wait(-0.01f));
+        assert(!AvoidanceSettings::valid_post_reverse_wait(5.01f));
+        assert(!AvoidanceSettings::valid_post_reverse_wait(std::numeric_limits<float>::quiet_NaN()));
+
+        constexpr float dt = 0.02f;
+        constexpr float speed = 0.24f;
+        constexpr float reverse_trim = 3.0f;
+        const float no_line[5] = {};
+        ObstacleAvoidance avoid;
+        AvoidanceSettings settings;
+        settings.reverse_dist_m = 0.02f;
+        settings.post_reverse_wait_s = 0.50f;
+        avoid.set_settings(settings);
+        avoid.reset(reverse_trim);
+        float steer = 0.0f;
+        float target = 0.0f;
+        auto update = [&](float current_speed) {
+            assert(avoid.update(1.0f, dt, no_line, current_speed, speed, steer, target) == Result::Running);
+        };
+
+        for (int n = 0; n < 15; ++n) update(-speed);
+        assert(near(target, 0.0f) && near(steer, reverse_trim));
+
+        settings.post_reverse_wait_s = 0.0f;
+        avoid.set_settings(settings);
+        for (int n = 0; n < 25; ++n) update(-0.05f);
+        for (int n = 0; n < 25; ++n) {
+            update(0.0f);
+            assert(near(target, 0.0f) && near(steer, reverse_trim));
+        }
+        update(0.0f);
+        assert(near(target, speed) && near(steer, 45.0f));
+
+        avoid.reset(reverse_trim);
+        for (int n = 0; n < 15; ++n) update(-speed);
+        update(0.0f);
+        assert(near(target, speed));
+
+        // Une échéance globale interrompt la pause même si le robot reste à zéro.
+        settings.post_reverse_wait_s = 0.5f;
+        avoid.set_settings(settings);
+        avoid.reset(reverse_trim);
+        assert(avoid.update(1.0f, 44.9f, no_line, -speed, speed, steer, target) == Result::Running);
+        assert(avoid.update(1.0f, 0.55f, no_line, 0.0f, speed, steer, target) == Result::Running);
+        assert(avoid.update(1.0f, 0.10f, no_line, 0.0f, speed, steer, target) == Result::SearchLine);
+        assert(near(target, 0.0f));
+
+        // L'arrêt d'urgence prime sur la sous-phase de pause.
+        using shared::fsm::MachineStates;
+        FsmNavigator nav_with_pause;
+        nav_with_pause.init(0.58f, 0.035f, speed);
+        nav_with_pause.set_avoidance(settings);
+        for (int n = 0; n < 15; ++n) {
+            const auto motion = nav_with_pause.step(MachineStates::RightDeviation, dt, 100.0f, no_line, false, 1.0f, 20.0f);
+            nav_with_pause.compute_bounded_velocity(motion.desired_velocity, dt, motion.desired_steering);
+        }
+        const auto abort = nav_with_pause.step(MachineStates::Abort, dt, 100.0f, no_line, false, 1.0f, 20.0f);
+        assert(abort.req_emergency && near(abort.desired_velocity, 0.0f));
+        assert(FsmNavigator::must_cut_power(MachineStates::Abort, abort.req_emergency));
     }
 
     // --- Arret : coupure brutale seulement en urgence ; a l'arrivee (Stopped) la puissance descend progressivement ---

@@ -88,3 +88,10 @@ départs et les freinages et fait anticiper l’approche d’un obstacle.
 Le réglage peut être modifié à chaud sans réinitialiser la vitesse profilée.
 La FSM conserve la dernière valeur appliquée en cas de rejet ou d’échec de
 sauvegarde. La coupure d’urgence reste immédiate.
+
+`AVOID_POST_REVERSE_WAIT_S` fixe la pause après le recul, de 0 à 5 s
+(0,20 s par défaut). Le délai commence lorsque la vitesse profilée atteint
+zéro. Le braquage du recul reste appliqué jusqu’au départ en avant. Une
+modification à chaud est sauvegardée et prend effet au prochain
+contournement. La pause avant la décision d’éviter se règle séparément
+avec `OBSTACLE_STOP_WAIT_S`.

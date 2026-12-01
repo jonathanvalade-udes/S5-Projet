@@ -104,6 +104,13 @@ bool FSM::init() {
     for (const auto& field : AvoidanceSettings::fields()) {
         m_avoid.set(field.key, m_ipc_handler.get_float(field.key, m_avoid.get(field.key)));
     }
+    const float post_reverse_wait = m_ipc_handler.get_float("AVOID_POST_REVERSE_WAIT_S", m_avoid.post_reverse_wait_s);
+    if (!AvoidanceSettings::valid_post_reverse_wait(post_reverse_wait)) {
+        std::cerr << "[FSM] AVOID_POST_REVERSE_WAIT_S invalide (plage : 0 a 5 s)" << std::endl;
+        return false;
+    }
+    m_avoid.post_reverse_wait_s = post_reverse_wait;
+    std::cout << "[FSM] Pause apres le recul : " << m_avoid.post_reverse_wait_s << " s" << std::endl;
     m_navigator.set_avoidance(m_avoid);
     // Approche d'un obstacle : ralentissement, marge avant l'evitement, attente apres l'arret (cles OBSTACLE_*)
     for (const auto& field : ObstacleTuning::fields()) {
@@ -266,6 +273,12 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (m_obstacle_tuning.set(key, value)) {   // OBSTACLE_SLOWDOWN_DIST_CM, OBSTACLE_AVOID_MARGIN_CM, OBSTACLE_STOP_WAIT_S
         m_ipc_handler.set_float(key, m_obstacle_tuning.get(key));
         m_navigator.set_obstacle_tuning(m_obstacle_tuning);
+        return true;
+    }
+    if (key == "AVOID_POST_REVERSE_WAIT_S") {
+        if (!AvoidanceSettings::valid_post_reverse_wait(value) || !m_ipc_handler.set_float(key, value)) return false;
+        m_avoid.post_reverse_wait_s = value;
+        m_navigator.set_avoidance(m_avoid);
         return true;
     }
     if (m_avoid.set(key, value)) {   // AVOID_* de l'evitement (12 etapes) : borne puis memorise dans fsm.conf

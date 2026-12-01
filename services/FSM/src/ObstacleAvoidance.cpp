@@ -1,6 +1,5 @@
 #include "ObstacleAvoidance.hpp"
 #include <iostream>
-#include <cmath>
 
 namespace services {
 
@@ -21,6 +20,7 @@ struct SegmentInfo {
 
 constexpr SegmentInfo SEGMENTS[] = {
     {1,  "etape 1 : reculer"},
+    {1,  "freinage apres le recul"},
     {3,  "etapes 2-3 : roues braquees (cote choisi), avancer"},
     {5,  "etapes 4-5 : roues droites, avancer en diagonale"},
     {7,  "etapes 6-7 : roues braquees de l'autre cote, avancer"},
@@ -34,7 +34,10 @@ constexpr SegmentInfo SEGMENTS[] = {
 void ObstacleAvoidance::reset(float trim_deg) {
     m_segment = Reverse;
     m_segment_distance = 0.0f;
-    m_total_time = 0.0f;
+    m_total_time = 0.0;
+    m_post_reverse_stopped = false;
+    m_post_reverse_elapsed_s = 0.0;
+    m_post_reverse_wait_s = m_cfg.post_reverse_wait_s;
     m_trim_deg = trim_deg;
 }
 
@@ -79,28 +82,49 @@ void ObstacleAvoidance::next_segment() {
     std::cout << "[ObstacleAvoidance] " << SEGMENTS[m_segment].label << " (t=" << m_total_time << " s)" << std::endl;
 }
 
+bool ObstacleAvoidance::post_reverse_wait_done(float current_speed, float dt) {
+    if (current_speed != 0.0f) {
+        m_post_reverse_stopped = false;
+        m_post_reverse_elapsed_s = 0.0;
+        return false;
+    }
+    if (m_post_reverse_stopped) {
+        m_post_reverse_elapsed_s += dt;
+    } else {
+        m_post_reverse_stopped = true;
+        std::cout << "[ObstacleAvoidance] Pause apres le recul (t=" << m_total_time << " s)" << std::endl;
+    }
+    // Tolérance sous la microseconde pour les conversions float du pas et du réglage.
+    return m_post_reverse_elapsed_s + 1e-7 >= m_post_reverse_wait_s;
+}
+
 ObstacleAvoidance::DeviationResult ObstacleAvoidance::update(
     float side, float dt, const float darkness[5],
     float current_speed, float speed_mps, float& steering_deg, float& velocity) {
     m_total_time += dt;
     steering_deg = 0.0f;
     velocity = 0.0f;
-    if (m_total_time >= TOTAL_TIMEOUT_S) return DeviationResult::SearchLine;
+    if (m_total_time >= TOTAL_TIMEOUT_S + m_post_reverse_wait_s) return DeviationResult::SearchLine;
 
-    const float direction = m_segment == Reverse ? -1.0f : 1.0f;
-    m_segment_distance += std::max(0.0f, direction * current_speed) * dt;
+    if (m_segment != PostReverseWait) {
+        const float direction = m_segment == Reverse ? -1.0f : 1.0f;
+        m_segment_distance += std::max(0.0f, direction * current_speed) * dt;
 
-    if (m_segment == FindLine) {
-        if (line_seen(darkness)) return DeviationResult::LineFound;
-        if (m_segment_distance >= distance_for_segment()) return DeviationResult::SearchLine;
-    } else if (m_segment_distance >= distance_for_segment()) {
+        if (m_segment == FindLine) {
+            if (line_seen(darkness)) return DeviationResult::LineFound;
+            if (m_segment_distance >= distance_for_segment()) return DeviationResult::SearchLine;
+        } else if (m_segment_distance >= distance_for_segment()) {
+            next_segment();
+        }
+    }
+
+    if (m_segment == PostReverseWait) {
+        steering_deg = std::clamp(m_trim_deg, -45.0f, 45.0f);
+        if (!post_reverse_wait_done(current_speed, dt)) return DeviationResult::Running;
         next_segment();
     }
 
-    // Au changement de sens, conserver le braquage du recul jusqu'a l'arret.
-    // Braquer plus tot fait pivoter le robot dans le mauvais sens.
-    const float steering = m_segment == TurnAway && current_speed < 0.0f ? 0.0f : steering_for(side);
-    steering_deg = std::clamp(steering + m_trim_deg, -45.0f, 45.0f);
+    steering_deg = std::clamp(steering_for(side) + m_trim_deg, -45.0f, 45.0f);
     velocity = m_segment == Reverse ? -speed_mps : speed_mps;
     return DeviationResult::Running;
 }

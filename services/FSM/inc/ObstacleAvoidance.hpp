@@ -5,8 +5,8 @@
 
 namespace services {
 
-/// Manoeuvre de contournement d'un obstacle, sans capteur de position : une suite de 7 segments, qui couvre les 12 etapes
-/// decrites dans AvoidanceSettings.hpp. Chaque segment fixe un angle et une distance.
+/// Manoeuvre de contournement d'un obstacle, sans capteur de position : une suite de 7 segments de déplacement, qui couvre les 12 etapes
+/// decrites dans AvoidanceSettings.hpp. Le recul est suivi d’une pause à l’arrêt. Les segments de déplacement fixent un angle et une distance.
 /// Le dernier cherche la ligne dans la distance restante.
 ///
 ///   segment 1  etape 1        reculer
@@ -46,18 +46,22 @@ public:
     int get_step() const;
 
 private:
-    enum Segment { Reverse = 0, TurnAway, Diagonal, TurnOpposite, Parallel, TurnToLine, FindLine, SegmentCount };
+    enum Segment { Reverse = 0, PostReverseWait, TurnAway, Diagonal, TurnOpposite, Parallel, TurnToLine, FindLine, SegmentCount };
 
     float steering_for(float side) const;
     float distance_for_segment() const;
     static bool line_seen(const float darkness[5]);
     void next_segment();
+    bool post_reverse_wait_done(float current_speed, float dt);
 
     AvoidanceSettings m_cfg;
 
     Segment m_segment{Reverse};
     float m_segment_distance{0.0f};   // distance parcourue dans le segment courant (m)
-    float m_total_time{0.0f};
+    double m_total_time{0.0};
+    bool m_post_reverse_stopped{false};
+    double m_post_reverse_elapsed_s{0.0};
+    float m_post_reverse_wait_s{AvoidanceSettings::DEFAULT_POST_REVERSE_WAIT_S};
     float m_trim_deg{0.0f};
     float m_ignore_finish_s{0.0f};
 };

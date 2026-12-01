@@ -2,13 +2,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 
 namespace services {
 
 /// Geometrie des segments, calibree sur le rejeu de la manoeuvre a 50 Hz.
 struct AvoidanceSettings {
+    static constexpr float MIN_POST_REVERSE_WAIT_S = 0.0f;
+    static constexpr float MAX_POST_REVERSE_WAIT_S = 5.0f;
+    static constexpr float DEFAULT_POST_REVERSE_WAIT_S = 0.20f;
+
+    static bool valid_post_reverse_wait(float seconds) {
+        return std::isfinite(seconds) && seconds >= MIN_POST_REVERSE_WAIT_S && seconds <= MAX_POST_REVERSE_WAIT_S;
+    }
+
     float reverse_dist_m{0.25f};
+    float post_reverse_wait_s{DEFAULT_POST_REVERSE_WAIT_S};
     float angle1_deg{45.0f};
     float turn_away_dist_m{0.106f};
     float diag_dist_m{0.179f};

@@ -98,3 +98,11 @@ Le test vérifie, pour chaque réglage : la clé existe dans le code du service 
 ### Vitesse et accélération
 
 `SPEED_MPS` est la seule consigne de vitesse modifiable, de 0,05 à 0,32 m/s. `MAX_ACCELERATION` règle la rampe de 0,05 à 0,735 m/s². Le formulaire envoie la demande à la FSM via le client TCP. La valeur affichée vient de la télémétrie FSM. Le panneau indique une erreur d’envoi ou une demande non confirmée si le robot ne renvoie pas la valeur attendue. Le panneau d’évitement expose les angles et les distances de la manœuvre.
+
+
+Dans **Évitement d’obstacle**, **Pause après le recul** envoie
+`AVOID_POST_REVERSE_WAIT_S` à la FSM via TCP. La plage est de 0 à 5 s
+(0,20 s par défaut). La FSM utilise la valeur sauvegardée à la prochaine
+manœuvre et commence à compter lorsque la vitesse profilée du recul est
+nulle. La télémétrie ne renvoie pas ce réglage. L’interface indique donc
+l’envoi de la demande sans confirmer son application.

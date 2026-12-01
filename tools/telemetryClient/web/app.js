@@ -732,6 +732,9 @@ const PARAMS = [
     { service: 'FSM', key: 'AVOID_REVERSE_DIST_M', group: 'avoid', title: 'Étape 1 · Reculer', unit: 'm', def: 0.25, step: 0.01, decimals: 2,
       desc: "Distance de recul avant de contourner, pour se donner de la place.",
       rec: [0.1, 0.5], hard: [0.02, 3], live: 'fsm.config.avoidance.reverse_dist_m' },
+    { service: 'FSM', key: 'AVOID_POST_REVERSE_WAIT_S', group: 'avoid', title: 'Pause après le recul', unit: 's', def: 0.2, step: 0.01, decimals: 2,
+      desc: "Attente après l’arrêt du recul, avant le premier virage. Le réglage s’applique au prochain contournement.",
+      hard: [0, 5], rejectOutsideHard: true },
     { service: 'FSM', key: 'AVOID_ANGLE_1_DEG', group: 'avoid', title: 'Étape 2 · Angle du 1er virage', unit: '°', def: 45, step: 1, decimals: 0,
       desc: "Braquage des roues vers le côté choisi. 45° est le braquage maximal du robot.",
       rec: [15, 45], hard: [0, 45], live: 'fsm.config.avoidance.angle_1_deg' },
@@ -1102,11 +1105,10 @@ async function applyParam(p) {
     }
     if (!p.live) {
         // Le robot ne renvoie pas cette valeur : on ne peut pas la confirmer
-        const unit = p.unit ? ' ' + p.unit : '';
-        st.live.textContent = ok ? `Envoyé : ${value}${unit} (le robot ne renvoie pas cette valeur : voir la console du FSM)` : '⚠ Envoi échoué';
-        st.live.className = 'live-tag' + (ok ? ' synced' : ' mismatch');
+        st.live.textContent = ok ? `Demande envoyée : ${withUnit(value, p.unit, p.decimals)} · Application non confirmée` : '⚠ Envoi échoué';
+        st.live.className = 'live-tag' + (ok ? ' nolive' : ' mismatch');
         lastRendered[`live_${paramId(p)}`] = st.live.textContent;
-        lastRendered[`livecls_${paramId(p)}`] = ok ? 'synced' : 'mismatch';
+        lastRendered[`livecls_${paramId(p)}`] = ok ? 'nolive' : 'mismatch';
         st.sent = null;
     }
 }
