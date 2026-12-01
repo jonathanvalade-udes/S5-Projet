@@ -15,6 +15,7 @@ const START_DELAY: float = 0.3         # attente avant l'ordre de départ, pour 
 const FINISH_DISTANCE: float = 3.8     # distance minimale pour compter un tour réussi (m)
 const FINISH_SPEED: float = 0.02       # sous cette vitesse, le robot est considéré arrêté (m/s)
 const FINISH_MIN_TIME: float = 4.0     # un succès avant ce temps n'est pas crédible (s)
+const FINISH_HOLD: float = 1.0         # le robot doit rester arrêté ce temps (s) : un arrêt devant un obstacle dure moins (0,2 s)
 
 var _host: Node                        # le nœud principal : sert à quitter l'application
 var _network: NetworkClient
@@ -26,6 +27,8 @@ var _started: bool = false
 var _finished: bool = false
 var _sim_time: float = 0.0
 var _distance: float = 0.0
+var _stopped_time: float = 0.0
+var _trace: bool = OS.get_cmdline_user_args().has("--trace")
 var _prev_pos: Vector3
 
 func _init(host: Node, network: NetworkClient, picar: Node3D, ball: Node, timeout: float) -> void:
@@ -37,6 +40,12 @@ func _init(host: Node, network: NetworkClient, picar: Node3D, ball: Node, timeou
 	if picar:
 		_prev_pos = picar.global_position
 	print("[Optuna Godot] Headless runner actif (TimeScale=", Engine.time_scale, ", Timeout=", timeout, "s)")
+	# --remove <nom> (répétable) : retire un nœud de la scène (ex. un obstacle) pour tester le suivi de ligne seul
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	for i in range(args.size() - 1):
+		if args[i] == "--remove" and host.has_node(args[i + 1]):
+			host.get_node(args[i + 1]).free()
+			print("[Optuna Godot] Nœud retiré : ", args[i + 1])
 	_network.connect_to_server("127.0.0.1", 9000)
 
 ## À appeler à chaque pas de physique
@@ -58,11 +67,18 @@ func step(delta: float) -> void:
 		var pos: Vector3 = _picar.global_position
 		_distance += pos.distance_to(_prev_pos)
 		_prev_pos = pos
+		# --trace : position du PiCar toutes les 0,1 s (pour tracer sa trajectoire)
+		if _trace and fmod(_sim_time, 0.1) < delta:
+			print("TRACE %.3f %.3f %.3f" % [_sim_time, pos.x, pos.z])
+
+	if absf(float(_network.data_received.get("velocity", 0.0))) < FINISH_SPEED:
+		_stopped_time += delta
+	else:
+		_stopped_time = 0.0
 
 	if _ball and _ball.is_dropped:
 		_finish("ball_dropped", true)
-	elif _distance >= FINISH_DISTANCE and _sim_time > FINISH_MIN_TIME \
-			and absf(float(_network.data_received.get("velocity", 0.0))) < FINISH_SPEED:
+	elif _distance >= FINISH_DISTANCE and _sim_time > FINISH_MIN_TIME and _stopped_time >= FINISH_HOLD:
 		_finish("success", false)
 	elif _sim_time >= _timeout:
 		_finish("timeout", false)
@@ -75,6 +91,7 @@ func _finish(status: String, ball_dropped: bool) -> void:
 		"max_accel": snappedf(_ball.max_accel_observed if _ball else 0.0, 0.001),
 		"ball_dropped": ball_dropped,
 		"distance": snappedf(_distance, 0.01),
+		"final_pos": [snappedf(_picar.global_position.x, 0.01), snappedf(_picar.global_position.z, 0.01)] if _picar else [],
 	}
 	print("\nOPTUNA_RESULT:" + JSON.stringify(result) + "\n")
 	_network.disconnect_from_server()

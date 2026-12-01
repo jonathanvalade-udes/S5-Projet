@@ -94,6 +94,37 @@ Tout reste dans le service FSM ; aucune bibliothèque partagée touchée.
 
 Ces échecs montrent que le problème restant est **la reprise de la ligne après l'évitement** : la voiture recoupe le ruban en biais, le voit à peine, puis roule presque droit. Le suiveur polynomial plafonne à ≈ 26° quand la ligne est au bord (`45° · x² · 0,58`), ce qui est peut-être trop peu pour se réaligner. Piste testée et abandonnée : ignorer la barre d'arrivée après une perte de ligne (l'arrêt précoce disparaît, mais les `Failure` restent). Pistes ouvertes : (1) régler `AVOID_RETURN_TIME_S` / angles pour l'évitement à gauche ; (2) renforcer le braquage à la reprise ; (3) savoir où se trouve la barre d'arrivée sur `parcours2` pour reconnaître un arrêt précoce. À trancher sur le robot, où les capteurs réels se comportent différemment.
 
+### Résultats après réglage (1er décembre, fin de journée)
+
+En traçant la trajectoire du robot sur la carte du ruban (option `--trace` du runner Godot), trois causes sont apparues :
+
+1. **Gain trop faible** : sans aucun obstacle, le suiveur polynomial ratait déjà chaque virage de `parcours2`. `LINE_KP=0.58`
+   venait de l'ancien PD ; avec la loi polynomiale il donne au plus 26° de braquage (rayon ≈ 29 cm). Nouveau réglage :
+   **`LINE_KP=1.5`, `LINE_KD=0.15`** (le KD amortit les oscillations dues à la latence de 60 ms du mode réaliste).
+2. **Correction apprise (« trim ») ajoutée à l'évitement** : elle compte deux fois le biais des roues (déjà compensé par
+   `STEERING_OFFSET` dans Motors) et, bornée à ±45°, rendait la manœuvre asymétrique : à gauche, la voiture heurtait le
+   premier obstacle. Supprimée.
+3. **Fausses arrivées** : recouper le ruban en biais allume 4 capteurs comme la barre d'arrivée. La barre n'est maintenant
+   acceptée qu'après **0,5 s de suivi sans perte de ligne**. Aucune fausse arrivée depuis.
+
+Aussi : `AVOID_RETURN_TIME_S=6` (au lieu de 3,5) pour laisser plus de temps pour retrouver le ruban après l'évitement.
+
+| Scénario (`parcours2`) | Avant | Après |
+| :--- | :--- | :--- |
+| Suivi de ligne seul, sans réalisme | Boucles à chaque virage, pertes de ≈ 5 s | Aucune perte, 21 s |
+| Suivi de ligne seul, réalisme (biais des roues calibré) | — | 6/6 arrivées à la vraie barre, 23 s |
+| 2 obstacles, sans réalisme, droite et gauche | 0/2 | 3/3 arrivées |
+| 2 obstacles, réalisme calibré, droite | 0/2 | 3/4 arrivées |
+| 2 obstacles, réalisme calibré, gauche | 0/2 | 1/4 arrivées |
+
+**Seul cas encore fragile** : le 2e obstacle (`obstacle3`) est posé ≈ 16 cm après un virage à 90°. Le robot démarre
+l'évitement en plein virage, donc pas aligné avec la ligne ; la manœuvre en boucle ouverte rate le ruban (ou, à gauche,
+le rejoint dans le mauvais sens). Un obstacle sur une ligne droite est évité de façon fiable des deux côtés.
+
+« Réalisme calibré » = mode réaliste avec `REALISM_STEER_BIAS_DEG=0`, c'est-à-dire un robot dont le décalage de direction a
+été réglé (phase 3, `test_servo.sh`). Avec le biais de 4° non compensé, les résultats sont moins bons : **calibrer
+`STEERING_OFFSET` sur le robot est indispensable**.
+
 **Conclusion (première expérience)** : garder la dernière position mesurée quand la ligne est perdue règle le cas nominal (le robot revient vers la ligne au lieu de se redresser), mais « garder pour toujours » fait tourner en rond quand la ligne n'est pas retrouvée. Prochaines pistes, sans angle fixe : (1) limiter le temps de perte (`LINE_LOST_DECAY_S`, puis balayage ou arrêt sûr) ; (2) vérifier l'arrêt précoce après évitement (seuil de la barre d'arrivée).
 
 **Attention WSL** : l'horloge de WSL retarde d'environ 5 h sur Windows, donc `make` peut croire un binaire à jour après une modification de fichier. Après un changement d'en-tête, recompiler avec `cmake --build ~/picar-build --target FSM --clean-first`.

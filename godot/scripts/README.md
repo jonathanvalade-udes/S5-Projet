@@ -88,7 +88,13 @@ FSM (C++) ──► SimBridge ──► network_client.gd ──► picar_raycas
 
 ### `optuna_runner.gd`
 - Lancé par `python tools/optimizer/optimize_godot.py --mode godot`. Envoie le départ, mesure le tour, imprime
-  `OPTUNA_RESULT:{...}` puis quitte (code 0 = succès, 1 = échec ou délai dépassé).
+  `OPTUNA_RESULT:{...}` (avec `final_pos`, la position finale x/z) puis quitte (code 0 = succès, 1 = échec ou délai dépassé).
+- Succès = au moins 3,8 m parcourus, puis le robot reste arrêté **1 s** (un arrêt devant un obstacle ne dure que 0,2 s et
+  ne compte donc plus comme une arrivée).
+- `--trace` : imprime `TRACE <temps> <x> <z>` toutes les 0,1 s (trajectoire du PiCar, pour la tracer).
+- `--remove <nœud>` (répétable) : retire un nœud au démarrage, par exemple `--remove obstacle3` pour tester le suivi de
+  ligne sans cet obstacle.
+- Exemple sans fenêtre : `Godot_console.exe --path godot --headless -- --optuna --trace --timeout 70 --remove obstacle3`.
 
 ## Options de lancement
 
