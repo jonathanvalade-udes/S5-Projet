@@ -250,7 +250,7 @@ int main() {
         assert(next == MachineStates::RightDeviation && steps >= 24 && steps <= 26);            // 0,5 s
     }
 
-    // --- Suivi de ligne : Loi polynomiale de degre 2 par regions de capteurs [Int1..Int5] ---
+    // --- Suivi de ligne : Loi polynomiale de degre 2 C1-continue par regions [Int1..Int5] ---
     {
         using services::PolynomialLineTracker;
         using services::LineRegion;
@@ -268,44 +268,46 @@ int main() {
             assert(!res.is_finished);
         }
 
-        // 2. Propriete quadratique (degre 2) : theta(0.5) = 1/4 * theta(1.0)
+        // 2. Fluidite C1 et monotonicite stricte entre les 3 regions (0.00 -> 1.00 sans saut)
         {
-            PolynomialLineTracker tracker(1.0f, 0.0f, 0.0f); // kd=0, offset=0
-            // Position a 0.5 (Int4 dominant pur)
-            const float pos_half[5] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-            auto r_half = tracker.update(pos_half, 0.02f);
-            assert(near(r_half.line_position, 0.5f, 1e-3f));
-            assert(r_half.region == LineRegion::Inter_Int2_Int4);
-            // 45 * (0.5)^2 = 11.25 deg
-            assert(near(r_half.steer_degrees, 11.25f, 1e-2f));
-
-            // Position a 1.0 (Int5 extreme dominant pur)
-            tracker.reset();
-            const float pos_one[5] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
-            auto r_one = tracker.update(pos_one, 0.02f);
-            assert(near(r_one.line_position, 1.0f, 1e-3f));
-            assert(r_one.region == LineRegion::Extreme_Int1_Int5);
-            // 45 * (1.0)^2 = 45.0 deg
-            assert(near(r_one.steer_degrees, 45.0f, 1e-2f));
-
-            // Verification du rapport quadratique : (0.5)^2 / (1.0)^2 = 0.25
-            assert(near(r_half.steer_degrees / r_one.steer_degrees, 0.25f, 1e-3f));
+            float prev = -0.001f;
+            float prev_slope = -0.001f;
+            for (int i = 0; i <= 100; ++i) {
+                const float u = static_cast<float>(i) / 100.0f;
+                const float angle = PolynomialLineTracker::eval_region_polynomial(u);
+                assert(angle >= prev); // Strictement croissant
+                if (i >= 2) {
+                    const float slope = (angle - prev) / 0.01f;
+                    // Pente continue et sans saut brutal a travers les frontieres 0.35 et 0.70
+                    assert(slope >= prev_slope - 1e-3f);
+                    assert(slope - prev_slope < 2.5f);
+                    prev_slope = slope;
+                }
+                prev = angle;
+            }
+            // Douceur autour du centre (imperfections) et plafond strict a 25 deg aux extremites
+            assert(PolynomialLineTracker::eval_region_polynomial(0.15f) < 0.6f);
+            assert(near(PolynomialLineTracker::eval_region_polynomial(0.35f), 2.5f, 1e-2f));
+            assert(PolynomialLineTracker::eval_region_polynomial(0.50f) > 4.5f &&
+                   PolynomialLineTracker::eval_region_polynomial(0.50f) < 6.5f);
+            assert(near(PolynomialLineTracker::eval_region_polynomial(0.70f), 12.0f, 1e-2f));
+            assert(near(PolynomialLineTracker::eval_region_polynomial(1.00f), 25.0f, 1e-2f));
         }
 
-        // 3. Symetrie a gauche (Int2 et Int1 negatifs)
+        // 3. Symetrie a gauche (Int2 et Int1 negatifs) et classification par region
         {
             PolynomialLineTracker tracker(1.0f, 0.0f, 0.0f);
             const float pos_left_half[5] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f}; // Int2
             auto r_l = tracker.update(pos_left_half, 0.02f);
             assert(near(r_l.line_position, -0.5f, 1e-3f));
-            assert(near(r_l.steer_degrees, -11.25f, 1e-2f));
+            assert(near(r_l.steer_degrees, -PolynomialLineTracker::eval_region_polynomial(0.5f), 1e-2f));
             assert(r_l.region == LineRegion::Inter_Int2_Int4);
 
             tracker.reset();
             const float pos_left_extreme[5] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}; // Int1
             auto r_le = tracker.update(pos_left_extreme, 0.02f);
             assert(near(r_le.line_position, -1.0f, 1e-3f));
-            assert(near(r_le.steer_degrees, -45.0f, 1e-2f));
+            assert(near(r_le.steer_degrees, -25.0f, 1e-2f));
             assert(r_le.region == LineRegion::Extreme_Int1_Int5);
         }
 
@@ -317,31 +319,68 @@ int main() {
             assert(r_stop.is_finished);
         }
 
-        // 5. Integration dans FsmNavigator::step : deviation progressive sans seuil dur brutal
+        // 5. Absence de marche discontinue au seuil de bruit dans shape_line_darkness
+        {
+            const float below[5] = {0.0f, 0.0f, 1.0f, 0.049f, 0.0f};
+            const float just_above[5] = {0.0f, 0.0f, 1.0f, 0.055f, 0.0f};
+            float s_below[5] = {0}, s_above[5] = {0};
+            FsmNavigator::shape_line_darkness(below, s_below);
+            FsmNavigator::shape_line_darkness(just_above, s_above);
+            assert(near(s_below[3], 0.0f, 1e-4f));
+            assert(s_above[3] > 0.0f && s_above[3] < 0.01f); // Continu, aucun saut de 22% !
+        }
+
+        // 6. Integration FsmNavigator a 50 Hz (LINE_KP nominal = 0.58) :
+        //    doux sur imperfections (anti-wiggle), plafond a 25 deg, et escalade jusqu'a +-25 deg en perte de ligne
         {
             FsmNavigator nav;
-            nav.init(1.0f, 0.05f, 0.25f, 0.14f, 0.74f);
+            nav.init(0.58f, 0.035f, 0.32f, 0.20f, 0.735f);
 
-            // Centre parfait
+            // Centre parfait -> ~0 deg
             const float dark_center[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
             auto out_c = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_center, false, 1.0f, 20.0f, 0.12f, 0.8f);
             assert(near(out_c.desired_steering, 0.0f, 0.1f));
 
-            // Deviation progressive : Int3 diminue, Int4 augmente
-            const float dark_dev[5] = {0.0f, 0.0f, 0.4f, 0.8f, 0.0f};
-            auto out_dev = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_dev, false, 1.0f, 20.0f, 0.12f, 0.8f);
-            assert(out_dev.desired_steering > 2.0f && out_dev.desired_steering < 20.0f);
+            // Petite imperfection au centre (Int3=0.85, Int4=0.15) -> correction tres douce (< 1.5 deg)
+            const float dark_imperfect[5] = {0.0f, 0.0f, 0.85f, 0.15f, 0.0f};
+            auto out_imp = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_imperfect, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            assert(out_imp.desired_steering > 0.0f && out_imp.desired_steering < 1.5f);
 
-            // Virage serre : Int5 dominant
-            const float dark_sharp[5] = {0.0f, 0.0f, 0.0f, 0.2f, 0.9f};
-            auto out_sharp = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_sharp, false, 1.0f, 20.0f, 0.12f, 0.8f);
-            assert(out_sharp.desired_steering > 20.0f && out_sharp.desired_steering <= 45.0f);
+            // Basculement vers Int5 sur quelques cycles : plafond strict a 25 deg (sans depasser 25 deg)
+            const float dark_extreme[5] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+            float steer_ext = 0.0f;
+            for (int k = 0; k < 10; ++k) {
+                auto out_ext = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_extreme, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                assert(out_ext.desired_steering <= 25.0f + 1e-3f);
+                steer_ext = out_ext.desired_steering;
+            }
+            assert(steer_ext >= 24.0f && steer_ext <= 25.0f + 1e-3f);
 
-            // Perte fugitive de signal : continuite douce et vitesse minimale de courbe
+            // Perte de ligne apres deviation a droite -> escalade progressive depassant 15 deg jusqu'a +25 deg
+            nav.reset_controllers();
+            const float dark_right[5] = {0.0f, 0.0f, 0.4f, 0.7f, 0.0f};
+            nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_right, false, 1.0f, 20.0f, 0.12f, 0.8f);
+
             const float no_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-            auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
-            assert(near(out_lost.desired_velocity, 0.14f));
-            assert(out_lost.desired_steering > 0.0f); // Maintien continu
+            float prev_lost_steer = 0.0f;
+            for (int k = 0; k < 25; ++k) {
+                auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                assert(near(out_lost.desired_velocity, 0.20f));
+                assert(out_lost.desired_steering >= prev_lost_steer); // Escalade monotone croissante !
+                assert(out_lost.desired_steering <= 25.0f + 1e-3f);
+                prev_lost_steer = out_lost.desired_steering;
+            }
+            assert(prev_lost_steer > 15.0f); // Jamais bride a 15 deg
+            assert(near(prev_lost_steer, 25.0f, 1e-2f)); // Plafond doux a 25 deg
+
+            // Reacquisition fluide a gauche sans claquement brutal
+            const float dark_left[5] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
+            float steer_reacq = 0.0f;
+            for (int k = 0; k < 5; ++k) {
+                auto out_reacq = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_left, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                steer_reacq = out_reacq.desired_steering;
+            }
+            assert(steer_reacq < -3.0f && steer_reacq >= -25.0f);
         }
     }
 

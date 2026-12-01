@@ -1,0 +1,8 @@
+\subsection{Description du changement}
+L'équipe a remarquée que la bille tombait dû au braquage excessif en ligne droite.
+L'algorithme actuel pondère de manière directe l'angle à poser au lieu d'y aller graduel.
+
+La proposition change cette pondération pour la mettre polynomial de deuxième degrée.
+De cette manière, les capteurs du suiveur de ligne agirons dans un interval spécifique de la courbe.
+Selon la valeur ADC du capteur, le braquage sera plus ou moins important, rendant la courbe beaucoup plus douce.
+

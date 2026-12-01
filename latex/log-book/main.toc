@@ -63,4 +63,7 @@
 \contentsline {subsection}{\numberline {13.4}Affinage des paramètres (Jonathan Valade)}{23}{subsection.13.4}%
 \contentsline {subsection}{\numberline {13.5}Modification de la bibliothèque partagé}{23}{subsection.13.5}%
 \contentsline {subsection}{\numberline {13.6}Signatures}{23}{subsection.13.6}%
+\contentsline {section}{\numberline {14}Algorithme de direction}{25}{section.14}%
+\contentsline {subsection}{\numberline {14.1}Description du changement}{25}{subsection.14.1}%
+\contentsline {subsection}{\numberline {14.2}Signatures}{25}{subsection.14.2}%
 \contentsfinish 

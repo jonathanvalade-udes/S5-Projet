@@ -10,23 +10,23 @@ FsmNavigator::FsmNavigator() = default;
 void FsmNavigator::init(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel) {
     m_cruise_speed = cruise_speed;
     m_min_curve_speed = min_curve_speed;
-    m_poly_tracker.set_kp_scale(kp);
+    m_poly_tracker.set_kp_scale(kp / NOMINAL_LINE_KP);
     m_poly_tracker.set_kd(kd);
-    m_line_controller = std::make_unique<LineFollowerController>(kp * LINE_KP_SOFT_SCALE, kd, cruise_speed, min_curve_speed);
+    m_line_controller = std::make_unique<LineFollowerController>(kp * 0.60f, kd, cruise_speed, min_curve_speed);
     m_motion_profiler = std::make_unique<MotionProfiler>(max_accel, cruise_speed);
 }
 
 void FsmNavigator::update_controllers(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel) {
     m_cruise_speed = cruise_speed;
     m_min_curve_speed = min_curve_speed;
-    m_poly_tracker.set_kp_scale(kp);
+    m_poly_tracker.set_kp_scale(kp / NOMINAL_LINE_KP);
     m_poly_tracker.set_kd(kd);
     if (m_motion_profiler) {
         m_motion_profiler->set_max_accel(max_accel);
         m_motion_profiler->set_max_speed(cruise_speed);
     }
     if (m_line_controller) {
-        m_line_controller->set_kp(kp * LINE_KP_SOFT_SCALE);
+        m_line_controller->set_kp(kp * 0.60f);
         m_line_controller->set_kd(kd);
         m_line_controller->set_cruise_speed(cruise_speed);
         m_line_controller->set_min_curve_speed(min_curve_speed);
@@ -34,9 +34,15 @@ void FsmNavigator::update_controllers(float kp, float kd, float cruise_speed, fl
 }
 
 void FsmNavigator::shape_line_darkness(const float raw[5], float shaped[5]) {
+    constexpr float denom = 1.0f - LINE_NOISE_FLOOR;
     for (int i = 0; i < 5; ++i) {
         const float d = std::clamp(raw[i], 0.0f, 1.0f);
-        shaped[i] = (d < LINE_NOISE_FLOOR) ? 0.0f : std::pow(d, LINE_DARKNESS_GAMMA);
+        if (d <= LINE_NOISE_FLOOR) {
+            shaped[i] = 0.0f;
+        } else {
+            const float clean = (d - LINE_NOISE_FLOOR) / denom;
+            shaped[i] = (LINE_DARKNESS_GAMMA == 1.0f) ? clean : std::pow(clean, LINE_DARKNESS_GAMMA);
+        }
     }
 }
 
@@ -87,6 +93,9 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
     float min_curve_spd = m_min_curve_speed;
 
     auto set_transition = [&](shared::fsm::MachineStates next) {
+        if (next == shared::fsm::MachineStates::LineFollowingForward) {
+            m_poly_tracker.reset();
+        }
         out.state_changed = true;
         out.next_state = next;
         m_state_timer = 0.0f;

@@ -1,4 +1,5 @@
 #include "SensorAcquisition.hpp"
+#include <chrono>
 #include <iostream>
 
 namespace services {
@@ -9,7 +10,13 @@ SensorAcquisition::SensorAcquisition(int trig_pin, int echo_pin, float filter_al
       m_filter_alpha(filter_alpha),
       m_median_window(median_window) {}
 
+SensorAcquisition::~SensorAcquisition() {
+    stop_ultrasonic_worker();
+}
+
 bool SensorAcquisition::init() {
+    stop_ultrasonic_worker();
+
     try {
         m_driver = std::make_unique<PiCarHatsSensorDriver>(m_trig_pin, m_echo_pin);
         std::cout << "[SensorAcquisition] Hardware driver initialized (Trig=" << m_trig_pin << ", Echo=" << m_echo_pin << ")." << std::endl;
@@ -40,7 +47,51 @@ bool SensorAcquisition::init() {
 
     m_pipeline = std::make_unique<UltrasonicPipeline>(m_median_window, m_filter_alpha);
     reset_pipeline(100.0f);
+
+    if (m_driver) {
+        start_ultrasonic_worker();
+    }
     return true;
+}
+
+void SensorAcquisition::start_ultrasonic_worker() {
+    if (m_us_running.load(std::memory_order_relaxed)) return;
+    m_us_running.store(true, std::memory_order_relaxed);
+    m_us_thread = std::thread(&SensorAcquisition::ultrasonic_worker, this);
+}
+
+void SensorAcquisition::stop_ultrasonic_worker() {
+    m_us_running.store(false, std::memory_order_relaxed);
+    if (m_us_thread.joinable()) {
+        m_us_thread.join();
+    }
+}
+
+void SensorAcquisition::ultrasonic_worker() {
+    using clock = std::chrono::steady_clock;
+    constexpr auto period = std::chrono::milliseconds(20); // ~50 Hz asynchrone
+    auto next_tick = clock::now();
+
+    while (m_us_running.load(std::memory_order_relaxed)) {
+        next_tick += period;
+
+        if (m_driver) {
+            float raw = m_driver->read_raw_ultrasonic_cm();
+            if (raw < 0.0f) {
+                m_async_us_errors.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                m_async_us_errors.store(0, std::memory_order_relaxed);
+                m_async_raw_dist.store(raw, std::memory_order_relaxed);
+            }
+        }
+
+        auto now = clock::now();
+        if (now < next_tick) {
+            std::this_thread::sleep_until(next_tick);
+        } else {
+            next_tick = now;
+        }
+    }
 }
 
 void SensorAcquisition::reset_pipeline(float initial_dist) {
@@ -49,11 +100,13 @@ void SensorAcquisition::reset_pipeline(float initial_dist) {
     }
     m_last_raw_dist = initial_dist;
     m_last_filtered_dist = initial_dist;
+    m_async_raw_dist.store(initial_dist, std::memory_order_relaxed);
+    m_async_us_errors.store(0, std::memory_order_relaxed);
 }
 
 void SensorAcquisition::read_line(float darkness[5], uint8_t binarized[5], uint32_t raw_adc[5], bool& has_line, uint64_t loop_tick, int hz) {
-    // Rate-isolate physical I2C read at ~100 Hz to prevent I2C bus congestion and timeouts
-    const uint64_t line_interval = (hz > 100) ? static_cast<uint64_t>(hz / 100) : 1;
+    // Lecture I2C directe jusqu'a 200 Hz pour garantir une fraicheur optimale a 50/100 Hz sans congestion
+    const uint64_t line_interval = (hz > 200) ? static_cast<uint64_t>(hz / 200) : 1;
     if (loop_tick % line_interval == 0) {
         if (m_line_device && m_line_device->is_connected()) {
             uint8_t buffer[picar::i2c::line_follower::RAW_BUFFER_SIZE] = {0};
@@ -91,17 +144,10 @@ float SensorAcquisition::acquire_distance(uint64_t loop_tick, int hz, float dt, 
         return m_last_filtered_dist;
     }
 
-    // Rate-isolate physical ultrasonic trigger/echo at ~50 Hz to prevent 5ms thread stalls
+    // Lecture non-bloquante de la derniere mesure ultrason asynchrone a ~50 Hz
     const uint64_t us_interval = (hz > 50) ? static_cast<uint64_t>(hz / 50) : 1;
     if (loop_tick % us_interval == 0) {
-        float raw = m_driver->read_raw_ultrasonic_cm();
-        if (raw < 0.0f) {
-            m_consecutive_us_errors++;
-        } else {
-            m_consecutive_us_errors = 0;
-            m_last_raw_dist = raw;
-        }
-
+        m_last_raw_dist = m_async_raw_dist.load(std::memory_order_relaxed);
         if (m_pipeline) {
             m_last_filtered_dist = m_pipeline->process(m_last_raw_dist, dt * static_cast<float>(us_interval), current_speed);
         } else {
