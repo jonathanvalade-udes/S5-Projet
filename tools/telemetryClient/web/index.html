@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FastDrink — Telemetry Client & Diagnostic Hub</title>
+    <title>FastDrink télémétrie</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header class="navbar">
         <div class="brand">
             <span class="logo-icon">🏎️</span>
-            <h1>FastDrink <span>Telemetry & Diagnostic Hub</span></h1>
+            <h1>FastDrink <span>Télémétrie et diagnostic</span></h1>
         </div>
         <div class="status-bar">
             <div id="connection-status" class="status-badge disconnected">
@@ -35,29 +35,29 @@
     <main class="dashboard-grid">
         <!-- Section Commandes Prioritaires & Export CSV -->
         <section class="card quick-actions-card">
-            <h2>⚡ Commandes Prioritaires & Export Télémétrie</h2>
+            <h2>Commandes et export</h2>
             <div class="actions-group">
                 <button id="btn-start" class="btn btn-start" onclick="sendCommand('trigger_start')">
                     ▶ DÉPART FSM
                 </button>
                 <button id="btn-stop" class="btn btn-stop" onclick="sendCommand('emergency_stop')">
-                    🛑 ARRÊT D'URGENCE
+                    ARRÊT D'URGENCE
                 </button>
                 <button id="btn-export-usb" class="btn btn-export" onclick="sendCommand('export_usb')">
-                    💾 FLUSH USB EMBARQUÉ
+                    EXPORT USB (ROBOT)
                 </button>
                 <a href="/api/export_csv" download="telemetry_data.csv" id="btn-download-csv" class="btn btn-csv">
-                    📥 TÉLÉCHARGER CSV COMPLET
+                    TÉLÉCHARGER LE CSV
                 </a>
             </div>
         </section>
 
         <!-- Centre de Diagnostic Global & États d'Erreur -->
         <section class="card diagnostic-card">
-            <h2>🚨 Centre de Diagnostic & Erreurs Système</h2>
+            <h2>Codes d'erreur</h2>
             <div id="system-health-banner" class="health-banner health-ok">
                 <span class="health-icon">✓</span>
-                <span id="health-status-text">Système Nominal — Zéro Erreur Active</span>
+                <span id="health-status-text">Aucune erreur active</span>
             </div>
             <div class="diag-table">
                 <div class="diag-item">
@@ -65,27 +65,27 @@
                     <span id="err-fsm" class="hex-badge ok">0x00000000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Moteurs</span>
+                    <span class="diag-label">Erreur moteurs</span>
                     <span id="err-motors" class="hex-badge ok">0x00000000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Direction</span>
+                    <span class="diag-label">Erreur direction</span>
                     <span id="err-steering" class="hex-badge ok">0x00000000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Servo Aux</span>
+                    <span class="diag-label">Erreur servo aux.</span>
                     <span id="err-aux-servo" class="hex-badge ok">0x00000000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Capteurs</span>
+                    <span class="diag-label">Erreur capteurs</span>
                     <span id="err-sensors" class="hex-badge ok">0x0000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Ultrasons</span>
+                    <span class="diag-label">Erreur ultrason</span>
                     <span id="err-sonar" class="hex-badge ok">0x00000000</span>
                 </div>
                 <div class="diag-item">
-                    <span class="diag-label">Erreur Gestionnaire</span>
+                    <span class="diag-label">Erreur gestionnaire</span>
                     <span id="err-handler" class="hex-badge ok">0x00000000</span>
                 </div>
             </div>
@@ -93,7 +93,7 @@
 
         <!-- Superviseur des 4 Daemons IPC -->
         <section class="card daemons-card">
-            <h2>🛡️ Superviseur des Daemons IPC</h2>
+            <h2>Daemons IPC</h2>
             <div class="daemons-grid">
                 <div class="daemon-item" id="daemon-1">
                     <div class="daemon-header">
@@ -138,33 +138,33 @@
             </div>
             <div class="service-footer">
                 <span>Horodatage SHM : <b id="services-timestamp">0</b> ms</span>
-                <span>Daemons Déclarés : <b id="services-daemons-count">0</b></span>
+                <span>Daemons déclarés : <b id="services-daemons-count">0</b></span>
             </div>
         </section>
 
         <!-- Section Machine d'État FSM -->
         <section class="card fsm-card">
-            <h2>🧠 États & Transitions FSM</h2>
+            <h2>État du FSM</h2>
             <div class="fsm-dual-grid">
                 <div class="fsm-box">
-                    <span class="sub-label">État Actuel</span>
+                    <span class="sub-label">État actuel</span>
                     <div id="fsm-badge" class="fsm-state-badge state-init">Initialisation</div>
                     <div class="fsm-id-text">Code: <span id="fsm-id">0</span></div>
                 </div>
                 <div class="fsm-box">
-                    <span class="sub-label">État Demandé</span>
+                    <span class="sub-label">État demandé</span>
                     <div id="fsm-req-badge" class="fsm-state-badge state-init">Initialisation</div>
                     <div class="fsm-id-text">Code: <span id="fsm-req-id">0</span></div>
                 </div>
             </div>
             <div class="fsm-flags-summary">
-                <span>Masque de Drapeaux : <code id="fsm-flags-hex">0x0000</code></span>
+                <span>Masque de drapeaux : <code id="fsm-flags-hex">0x0000</code></span>
             </div>
         </section>
 
         <!-- Section Capteur Ultrasons -->
         <section class="card sonar-card">
-            <h2>📡 Distance Ultrasons (HC-SR04)</h2>
+            <h2>Distance ultrason (HC-SR04)</h2>
             <div class="metric-container">
                 <div class="metric-value-huge">
                     <span id="sonar-dist">--</span> <span class="unit">cm</span>
@@ -182,7 +182,7 @@
 
         <!-- Section Capteurs de Suivi de Ligne -->
         <section class="card line-card">
-            <h2>🛤️ Capteurs Suivi de Ligne (5x TCRT5000 ADC 10-bit)</h2>
+            <h2>Suivi de ligne (5 TCRT5000, ADC 10 bits)</h2>
             <div class="line-sensors-visual">
                 <div class="sensor-node" id="sensor-0">
                     <div class="sensor-indicator"></div>
@@ -222,21 +222,21 @@
             </div>
             <div class="line-meta">
                 <span>Statut : <b id="line-status">Recherche...</b></span>
-                <span>Seuil Calibré : <b>60</b> (TCRT5000)</span>
+                <span>Seuil calibré : <b>60</b> (TCRT5000)</span>
                 <span>Flags : <code id="line-flags-hex">0x0000</code></span>
             </div>
         </section>
 
         <!-- Section Moteurs & Registres Encodeurs / PWM CCR -->
         <section class="card motor-card">
-            <h2>⚙️ Moteurs & Registres Matériels (PWM / CCR / Encoders)</h2>
+            <h2>Moteurs et direction (PWM, CCR, encodeurs)</h2>
             <div class="motor-state-bar">
-                <span>État Global Moteurs : <b id="motor-state-text" class="state-pill">Init</b></span>
-                <span>Flags Composant : <code id="motor-comp-flags">0x0000</code></span>
+                <span>État des moteurs : <b id="motor-state-text" class="state-pill">Init</b></span>
+                <span>Flags du composant : <code id="motor-comp-flags">0x0000</code></span>
             </div>
             <div class="motor-grid">
                 <div class="motor-box">
-                    <div class="box-title">Moteur Gauche</div>
+                    <div class="box-title">Moteur gauche</div>
                     <div class="throttle-gauge">
                         <div id="motor-left-fill" class="gauge-fill" style="width: 0%;"></div>
                     </div>
@@ -253,7 +253,7 @@
                     </div>
                 </div>
                 <div class="motor-box">
-                    <div class="box-title">Moteur Droit</div>
+                    <div class="box-title">Moteur droit</div>
                     <div class="throttle-gauge">
                         <div id="motor-right-fill" class="gauge-fill" style="width: 0%;"></div>
                     </div>
@@ -271,26 +271,26 @@
                 </div>
             </div>
             <div class="steering-box">
-                <div class="box-title">Direction (Servo PCA9685 Canal 0) : <span id="steering-val">0.0°</span></div>
+                <div class="box-title">Direction (servo PCA9685, canal 0) : <span id="steering-val">0.0°</span></div>
                 <div class="steering-gauge-bar">
                     <div class="steering-center-mark"></div>
                     <div id="steering-indicator" class="steering-pointer" style="left: 50%;"></div>
                 </div>
                 <div class="ccr-meta">
-                    <span>CCR Actuel: <b id="st-cur-ccr" class="reg-val">307</b> ticks</span>
-                    <span>CCR Consigne: <b id="st-tgt-ccr" class="reg-val">307</b> ticks</span>
+                    <span>CCR actuel : <b id="st-cur-ccr" class="reg-val">307</b> ticks</span>
+                    <span>CCR consigne : <b id="st-tgt-ccr" class="reg-val">307</b> ticks</span>
                     <span>Coeff: <b id="st-coeff">1.00</b></span>
                     <span>Flags: <code id="st-flags">0x0000</code></span>
                 </div>
             </div>
         </section>
 
-        <!-- Matrice Exhaustive des Drapeaux & Bitfields -->
+        <!-- Drapeaux et bitfields -->
         <section class="card flags-card">
-            <h2>🏷️ Matrice des Drapeaux Systèmes & Périphériques</h2>
+            <h2>Drapeaux</h2>
             
             <div class="flag-group">
-                <div class="flag-group-title">Drapeaux FSM</div>
+                <div class="flag-group-title">FSM</div>
                 <div class="flags-matrix">
                     <span id="flag-fsm-rdy" class="flag-badge">RDY</span>
                     <span id="flag-fsm-disc" class="flag-badge">DISCOVERABLE</span>
@@ -308,7 +308,7 @@
             </div>
 
             <div class="flag-group">
-                <div class="flag-group-title">Drapeaux Services & Système (OS / IPC)</div>
+                <div class="flag-group-title">Services et système (OS, IPC)</div>
                 <div class="flags-matrix">
                     <span id="flag-srv-sys" class="flag-badge">SYSTEM_STARTED</span>
                     <span id="flag-srv-shm" class="flag-badge">SHM_MOUNTED</span>
@@ -327,7 +327,7 @@
             </div>
 
             <div class="flag-group">
-                <div class="flag-group-title">Drapeaux Moteurs, Direction & Capteurs</div>
+                <div class="flag-group-title">Moteurs, direction et capteurs</div>
                 <div class="flags-matrix">
                     <span id="flag-mot-rdy" class="flag-badge">MOTOR_RDY</span>
                     <span id="flag-mot-det" class="flag-badge">MOTOR_DETECTED</span>
@@ -345,12 +345,12 @@
 
         <!-- Réglages du robot : le contenu des groupes est généré par app.js à partir du catalogue PARAMS -->
         <section class="card config-card">
-            <h2>🔧 Réglages du robot</h2>
+            <h2>Réglages du robot</h2>
             <p class="section-desc">
                 Chaque ligne explique à quoi sert le réglage et montre sa valeur actuelle dans le robot (lue en direct).
                 Les <b>plages conseillées</b> sont des avertissements, pas des blocages : tu peux saisir n'importe quelle valeur.
-                Seules les <b>limites du robot</b> (affichées sous chaque réglage) sont appliquées par le logiciel du robot,
-                qui ramène alors la valeur dans l'intervalle.
+                Le robot n'applique que ses propres <b>limites</b>, affichées sous chaque réglage :
+                il ramène une valeur hors limite dans l'intervalle.
             </p>
 
             <div class="config-toolbar">
@@ -388,7 +388,7 @@
                         <input type="number" step="any" id="cfg-custom-val" placeholder="Ex : 0.85">
                     </div>
                     <div class="custom-field-btn">
-                        <button class="btn btn-apply-custom" onclick="applyCustomConfig()">⚡ Appliquer</button>
+                        <button class="btn btn-apply-custom" onclick="applyCustomConfig()">Appliquer</button>
                     </div>
                 </div>
             </details>
@@ -396,19 +396,19 @@
 
         <!-- Section Console de Commandes Personnalisées -->
         <section class="card console-card">
-            <h2>💻 Console de Commandes TCP</h2>
+            <h2>Console TCP</h2>
             <form id="command-form" class="cmd-form" onsubmit="event.preventDefault(); submitCustomCommand();">
-                <input type="text" id="custom-cmd-input" placeholder="Tapez une commande (ex: trigger_start, MAX_ACCELERATION=0.6, emergency_stop)..." autocomplete="off">
+                <input type="text" id="custom-cmd-input" placeholder="Commande (ex. trigger_start, MAX_ACCELERATION=0.6, emergency_stop)" autocomplete="off">
                 <button type="submit" class="btn btn-send">Envoyer</button>
             </form>
             <div id="cmd-logs" class="console-logs">
-                <div class="log-entry system">Console initialisée. Prêt pour les commandes.</div>
+                <div class="log-entry system">Console prête.</div>
             </div>
         </section>
     </main>
 
     <footer>
-        <p>Projet FastDrink S5-GI &bull; Architecture Microservices C++17 &bull; Docker Hub &bull; Logging CSV Temps Réel</p>
+        <p>Projet FastDrink, S5-GI</p>
     </footer>
 
     <script src="app.js"></script>

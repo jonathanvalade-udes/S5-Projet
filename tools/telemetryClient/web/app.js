@@ -174,9 +174,9 @@ function initEventSource() {
     eventSource = new EventSource('/api/stream');
 
     eventSource.onopen = () => {
-        if (DOM.connectionText && DOM.connectionText.textContent === 'Serveur Web Déconnecté') {
+        if (DOM.connectionText && DOM.connectionText.textContent === 'Serveur web déconnecté') {
             if (DOM.connectionBadge) DOM.connectionBadge.className = 'status-badge disconnected';
-            DOM.connectionText.textContent = 'En attente du robot...';
+            DOM.connectionText.textContent = 'En attente du robot…';
         }
     };
 
@@ -205,7 +205,7 @@ function initEventSource() {
     eventSource.onerror = () => {
         if (DOM.connectionBadge && DOM.connectionText) {
             DOM.connectionBadge.className = 'status-badge disconnected';
-            DOM.connectionText.textContent = 'Serveur Web Déconnecté';
+            DOM.connectionText.textContent = 'Serveur web déconnecté';
         }
     };
 }
@@ -295,10 +295,10 @@ function applyStatus(status) {
         if (DOM.connectionBadge && DOM.connectionText) {
             if (isConnected) {
                 DOM.connectionBadge.className = 'status-badge connected';
-                DOM.connectionText.textContent = 'Robot Connecté';
+                DOM.connectionText.textContent = 'Robot connecté';
             } else {
                 DOM.connectionBadge.className = 'status-badge disconnected';
-                DOM.connectionText.textContent = 'En recherche du robot...';
+                DOM.connectionText.textContent = 'En attente du robot…';
             }
         }
     }
@@ -342,10 +342,10 @@ function applyTelemetry(telem) {
         lastRendered['has_err'] = hasAnyError;
         if (hasAnyError) {
             DOM.healthBanner.className = 'health-banner health-err';
-            if (DOM.healthStatusText) DOM.healthStatusText.textContent = 'Anomalie Détectée — Consulter les Codes d\'Erreur';
+            if (DOM.healthStatusText) DOM.healthStatusText.textContent = 'Erreur active : voir les codes ci-dessous';
         } else {
             DOM.healthBanner.className = 'health-banner health-ok';
-            if (DOM.healthStatusText) DOM.healthStatusText.textContent = 'Système Nominal — Zéro Erreur Active';
+            if (DOM.healthStatusText) DOM.healthStatusText.textContent = 'Aucune erreur active';
         }
     }
 
@@ -926,7 +926,7 @@ function buildParamRow(p) {
     apply.addEventListener('click', () => applyParam(p));
     const reset = el('button', 'btn-sm btn-icon', '↺');
     reset.type = 'button';
-    reset.title = 'Remettre la valeur par défaut dans le champ (sans l’envoyer)';
+    reset.title = 'Remettre la valeur par défaut dans le champ (sans l'envoyer)';
     reset.addEventListener('click', () => { input.value = String(p.def); markTouched(p); updateHint(p); updateDependentHints(p); });
     controls.appendChild(apply);
     controls.appendChild(reset);
@@ -1147,7 +1147,7 @@ function applyCustomConfig() {
     const key = keyInput.value.trim();
     const val = parseFloat(valInput.value);
     if (!key || isNaN(val)) {
-        logConsole('[ERR] Veuillez renseigner une clé valide et une valeur numérique', 'error');
+        logConsole('[ERR] Saisis une clé et une valeur numérique.', 'error');
         return;
     }
     sendConfig(srv.value, key, val);

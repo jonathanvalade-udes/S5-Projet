@@ -34,7 +34,9 @@ FSM (C++) ──► SimBridge ──► network_client.gd ──► picar_raycas
 | `optuna_runner.gd` | Évaluation automatique d'un tour pour l'optimiseur | créé par `main.gd` si `--optuna` |
 
 ### `main.gd`
-- `_ready` : donne la couche de collision 2 au ruban (les capteurs de ligne ne voient que cette couche), crée une
+- `_ready` : donne la couche de collision 2 au ruban de chaque circuit, c'est-à-dire de chaque nœud dont le nom commence par
+  `parcours` ou `circuit` (les capteurs de ligne ne voient que cette couche ; un parcours ajouté sous un autre nom serait
+  invisible pour eux et la voiture n'y tournerait pas), crée une
   collision pour les cubes `obstacle*` (couche 1), lit les options de la ligne de commande.
 - `_on_connect_pressed`, `_on_start_fsm_pressed`, `_on_stop_fsm_pressed`, `_on_quit_pressed` : les quatre boutons.
   Le champ d'adresse accepte `127.0.0.1` ou `127.0.0.1:9000`.

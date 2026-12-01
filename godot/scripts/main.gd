@@ -3,7 +3,9 @@ extends Node3D
 ## Scène principale : prépare le monde au démarrage et relie les boutons au réseau.
 ##
 ## Au démarrage :
-##   - donne au ruban du circuit la couche de collision 2 (les capteurs de ligne ne voient que cette couche) ;
+##   - donne au ruban de chaque circuit la couche de collision 2 (les capteurs de ligne ne voient que cette couche).
+##     Sont des circuits tous les nœuds de la scène dont le nom commence par "parcours" ou "circuit" : pour ajouter un
+##     parcours, il suffit d'instancier son .blend sous ce nom (parcours3, ...) ;
 ##   - donne une collision aux cubes "obstacle*" (couche 1), pour que la voiture soit bloquée et que l'ultrason les voie ;
 ##   - lit les options de la ligne de commande (voir plus bas).
 ##
@@ -34,9 +36,11 @@ func _ready() -> void:
 	network_client.disconnected_from_server.connect(_on_network_disconnected)
 	network_client.connection_error.connect(_on_network_error)
 
-	_set_collision_layer_recursive($CircuitParcours, TAPE_LAYER)
 	for node in get_children():
-		if String(node.name).begins_with("obstacle"):
+		var node_name := String(node.name).to_lower()
+		if node_name.begins_with("parcours") or node_name.begins_with("circuit"):
+			_set_collision_layer_recursive(node, TAPE_LAYER)
+		elif node_name.begins_with("obstacle"):
 			_add_obstacle_collision(node)
 
 	var timeout := DEFAULT_TIMEOUT
