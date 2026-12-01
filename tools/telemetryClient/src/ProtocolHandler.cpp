@@ -401,7 +401,7 @@ std::string ProtocolHandler::telemetry_to_json(const shared::car::CarTelemetry& 
     ss << "\"error_code\":" << telem.fsm.errorCode << ",";
     ss << "\"config\":{";
     ss << "\"hz\":" << safe_float(telem.fsm.config.hz) << ",";
-    ss << "\"max_acceleration\":" << safe_float(telem.fsm.config.max_acceleration) << ",";
+    ss << "\"max_acceleration\":" << std::setprecision(6) << safe_float(telem.fsm.config.max_acceleration) << std::setprecision(2) << ",";
     ss << "\"straight_cruise_speed\":" << safe_float(telem.fsm.config.straight_cruise_speed) << ",";
     ss << "\"max_power_pct\":" << safe_float(telem.fsm.config.max_power_pct) << ",";
     ss << "\"min_curve_speed\":" << safe_float(telem.fsm.config.min_curve_speed) << ",";

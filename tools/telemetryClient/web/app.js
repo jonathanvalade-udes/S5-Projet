@@ -676,17 +676,17 @@ function logConsole(message, type = 'system') {
 //   hard     [min, max] limites imposées par le robot (il ramène la valeur dedans) ; absent = aucune limite
 //   live     chemin de la valeur actuelle dans la télémétrie ; absent = le robot ne la renvoie pas
 //   options  liste déroulante [{value, label}] au lieu d'un champ numérique
-//   dist     distance parcourue estimée (vitesse x durée) : {speed: m/s constant} ou {speedKey: clé d'une autre ligne}
+//   rejectOutsideHard valeur hors limites refusée
 // ==============================================================================
 const PARAM_GROUPS = [
     { id: 'speed', title: 'Vitesse et accélération',
-      intro: "Ce qui fixe la rapidité du robot sur la ligne. La bille sort de la coupelle quand l'accélération dépasse 0,735 m/s²." },
+      intro: "Une consigne de vitesse pour toutes les manœuvres et une limite de rampe pour adoucir les départs et les freinages." },
     { id: 'line', title: 'Suivi de ligne',
       intro: "Comment la direction réagit quand le robot s'éloigne de la ligne." },
     { id: 'obstacle', title: "Obstacle : ralentir et s'arrêter",
       intro: "Ce que fait le robot quand l'ultrason voit un obstacle, avant la manœuvre d'évitement : il ralentit, s'arrête, attend, puis décide." },
     { id: 'avoid', title: "Évitement d'obstacle (12 étapes)",
-      intro: "Manœuvre sans capteurs pour contourner le cube : le robot recule, fait 3 virages et 3 lignes droites, puis avance jusqu'à retrouver la ligne. Distance parcourue = vitesse × durée." },
+      intro: "Angles et distances des segments. Le retour s’arrête quand le robot retrouve la ligne ou atteint la limite de recherche." },
     { id: 'motors', title: 'Moteurs et direction', intro: "Réglages mécaniques de la propulsion et du servo de direction." },
     { id: 'sensors', title: 'Capteur de distance (ultrason)', intro: "Filtrage de la mesure de distance avant qu'elle n'arrive au FSM." },
     { id: 'loops', title: 'Fréquences des boucles (avancé)',
@@ -694,25 +694,14 @@ const PARAM_GROUPS = [
 ];
 
 const SIDE_OPTIONS = [{ value: -1, label: 'Gauche' }, { value: 1, label: 'Droite' }];
-const FORWARD_SPEED_MS = 0.16;   // vitesse des virages et des lignes droites de l'évitement quand elle n'a pas son propre réglage
-
 const PARAMS = [
     // ---- Vitesse et accélération ----
-    { service: 'FSM', key: 'MAX_POWER_PCT', group: 'speed', title: 'Puissance moteur en ligne droite', unit: '%', def: 50, step: 1, decimals: 0,
-      desc: "Puissance envoyée aux moteurs quand le robot est à la vitesse de croisière : c'est elle qui fixe la vitesse réelle. 50 % correspond à environ 0,32 m/s (valeur validée). Plus haut = plus vite, mais la bille risque de tomber. N'affecte pas l'évitement.",
-      rec: [20, 75], hard: [5, 100], live: 'fsm.config.max_power_pct' },
-    { service: 'FSM', key: 'STRAIGHT_CRUISE_SPEED', group: 'speed', title: 'Vitesse de référence (croisière)', unit: 'm/s', def: 0.32, step: 0.01, decimals: 2,
-      desc: "Vitesse de référence du FSM. La puissance des moteurs vaut vitesse ÷ croisière × la puissance ci-dessus : en ligne droite le robot est donc toujours à la puissance réglée. Une croisière plus grande rend surtout les virages plus lents par rapport à la ligne droite.",
-      rec: [0.15, 0.45], hard: [0.05, 2], live: 'fsm.config.straight_cruise_speed' },
-    { service: 'FSM', key: 'MIN_CURVE_SPEED', group: 'speed', title: 'Vitesse minimale en virage serré', unit: 'm/s', def: 0.20, step: 0.01, decimals: 2,
-      desc: "Plancher de vitesse dans les virages. Sert aussi quand la ligne est perdue : le robot garde son dernier braquage à cette vitesse en cherchant le ruban.",
-      rec: [0.1, 0.3], live: 'fsm.config.min_curve_speed' },
-    { service: 'FSM', key: 'CURVE_SAFETY_FACTOR', group: 'speed', title: 'Marge de sécurité en virage', unit: '', def: 0.8, step: 0.05, decimals: 2,
-      desc: "Vitesse en virage = marge × √(accélération max × rayon du virage). Sous 1, le robot ralentit plus dans les virages et la bille est protégée ; au-dessus de 1, il dépasse la limite théorique et la bille peut tomber.",
-      rec: [0.5, 1], hard: [0.05, 5], live: 'fsm.config.curve_safety_factor' },
-    { service: 'FSM', key: 'MAX_ACCELERATION', group: 'speed', title: 'Accélération maximale', unit: 'm/s²', def: 0.735, step: 0.05, decimals: 3,
-      desc: "Limite de la rampe de vitesse : départ, freinage, ralentissement devant un obstacle. 0,735 m/s² est le seuil critique de la bille ; au-dessus, elle sort de la coupelle.",
-      rec: [0.3, 0.735], live: 'fsm.config.max_acceleration' },
+    { service: 'FSM', key: 'SPEED_MPS', group: 'speed', title: 'Vitesse de référence', unit: 'm/s', def: 0.32, step: 0.01, decimals: 2,
+      desc: "Consigne commune au suivi de ligne, au contournement et au recul. La FSM la réduit selon le virage et la distance d’arrêt.",
+      hard: [0.05, 0.32], rejectOutsideHard: true, live: 'fsm.config.straight_cruise_speed' },
+    { service: 'FSM', key: 'MAX_ACCELERATION', group: 'speed', title: 'Limite d’accélération', unit: 'm/s²', def: 0.735, step: 0.005, decimals: 3,
+      desc: "Une valeur plus basse adoucit les départs et les freinages. La FSM adapte aussi l’approche d’un obstacle.",
+      hard: [0.05, 0.735], rejectOutsideHard: true, live: 'fsm.config.max_acceleration' },
 
     // ---- Suivi de ligne ----
     { service: 'FSM', key: 'LINE_KP', group: 'line', title: 'Réactivité de la direction (gain P)', unit: '', def: 0.58, step: 0.01, decimals: 2,
@@ -746,38 +735,24 @@ const PARAMS = [
     { service: 'FSM', key: 'AVOID_ANGLE_1_DEG', group: 'avoid', title: 'Étape 2 · Angle du 1er virage', unit: '°', def: 45, step: 1, decimals: 0,
       desc: "Braquage des roues vers le côté choisi. 45° est le braquage maximal du robot.",
       rec: [15, 45], hard: [0, 45], live: 'fsm.config.avoidance.angle_1_deg' },
-    { service: 'FSM', key: 'AVOID_TIME_1_S', group: 'avoid', title: 'Étape 3 · Durée du 1er virage', unit: 's', def: 1.1, step: 0.05, decimals: 2,
-      desc: "Temps pendant lequel le robot avance roues braquées. Plus long = il tourne davantage (le cap change d'environ l'angle) et s'écarte plus du cube.",
-      rec: [0.3, 3], hard: [0.05, 30], live: 'fsm.config.avoidance.time_1_s', dist: { speed: FORWARD_SPEED_MS } },
-    { service: 'FSM', key: 'AVOID_DIAG_TIME_S', group: 'avoid', title: 'Étapes 4-5 · Durée de la diagonale', unit: 's', def: 1.1, step: 0.05, decimals: 2,
-      desc: "Roues droites : le robot avance en ligne droite en s'écartant du cube. Plus long = il s'en écarte davantage.",
-      rec: [0.3, 3], hard: [0.05, 30], live: 'fsm.config.avoidance.diag_time_s', dist: { speedKey: 'AVOID_DIAG_SPEED' } },
-    { service: 'FSM', key: 'AVOID_DIAG_SPEED', group: 'avoid', title: 'Étapes 4-5 · Vitesse de la diagonale', unit: 'm/s', def: 0.16, step: 0.01, decimals: 2,
-      desc: "Vitesse pendant la diagonale. Les durées des autres étapes ont été calibrées à 0,16 m/s : si tu changes cette vitesse, il faudra peut-être ajuster la durée.",
-      rec: [0.12, 0.25], hard: [0.05, 0.6], live: 'fsm.config.avoidance.diag_speed' },
+    { service: 'FSM', key: 'AVOID_TURN_AWAY_DIST_M', group: 'avoid', title: 'Étape 3 · Distance du 1er virage', unit: 'm', def: 0.106, step: 0.01, decimals: 3,
+      desc: "Distance parcourue avec les roues braquées vers le côté choisi.", hard: [0.01, 3] },
+    { service: 'FSM', key: 'AVOID_DIAG_DIST_M', group: 'avoid', title: 'Étapes 4-5 · Distance de la diagonale', unit: 'm', def: 0.179, step: 0.01, decimals: 3,
+      desc: "Distance parcourue roues droites pour s’écarter du cube.", hard: [0.01, 3] },
     { service: 'FSM', key: 'AVOID_ANGLE_2_DEG', group: 'avoid', title: 'Étape 6 · Angle du 2e virage', unit: '°', def: 45, step: 1, decimals: 0,
       desc: "Braquage vers l'autre côté pour se remettre parallèle à la ligne.",
       rec: [15, 45], hard: [0, 45], live: 'fsm.config.avoidance.angle_2_deg' },
-    { service: 'FSM', key: 'AVOID_TIME_2_S', group: 'avoid', title: 'Étape 7 · Durée du 2e virage', unit: 's', def: 0.7, step: 0.05, decimals: 2,
-      desc: "Temps de ce virage. Il doit redresser le robot : trop court, il reste en biais ; trop long, il repart vers le cube.",
-      rec: [0.2, 2], hard: [0.05, 30], live: 'fsm.config.avoidance.time_2_s', dist: { speed: FORWARD_SPEED_MS } },
-    { service: 'FSM', key: 'AVOID_PARALLEL_TIME_S', group: 'avoid', title: 'Étape 8 · Durée en ligne droite parallèle', unit: 's', def: 1, step: 0.05, decimals: 2,
-      desc: "Le robot est parallèle à la ligne et dépasse le cube. Plus long = il va plus loin avant de revenir vers la ligne.",
-      rec: [0.2, 4], hard: [0.05, 30], live: 'fsm.config.avoidance.parallel_time_s', dist: { speed: FORWARD_SPEED_MS } },
+    { service: 'FSM', key: 'AVOID_TURN_OPPOSITE_DIST_M', group: 'avoid', title: 'Étape 7 · Distance du 2e virage', unit: 'm', def: 0.115, step: 0.01, decimals: 3,
+      desc: "Distance parcourue pendant le virage qui redresse le robot.", hard: [0.01, 3] },
+    { service: 'FSM', key: 'AVOID_PARALLEL_DIST_M', group: 'avoid', title: 'Étape 8 · Distance en parallèle', unit: 'm', def: 0.163, step: 0.01, decimals: 3,
+      desc: "Distance parcourue parallèlement à la ligne pour dépasser le cube.", hard: [0.01, 3] },
     { service: 'FSM', key: 'AVOID_ANGLE_3_DEG', group: 'avoid', title: 'Étape 9 · Angle du 3e virage', unit: '°', def: 45, step: 1, decimals: 0,
       desc: "Braquage vers la ligne pour y revenir.",
       rec: [15, 45], hard: [0, 45], live: 'fsm.config.avoidance.angle_3_deg' },
-    { service: 'FSM', key: 'AVOID_TIME_3_S', group: 'avoid', title: 'Étape 10 · Durée du 3e virage', unit: 's', def: 0.7, step: 0.05, decimals: 2,
-      desc: "Temps de ce virage vers la ligne. Plus long = le robot arrive à la ligne plus en biais.",
-      rec: [0.2, 2], hard: [0.05, 30], live: 'fsm.config.avoidance.time_3_s', dist: { speed: FORWARD_SPEED_MS } },
-    { service: 'FSM', key: 'AVOID_RETURN_TIME_S', group: 'avoid', title: 'Étapes 11-12 · Durée maximale de recherche de la ligne', unit: 's', def: 3.5, step: 0.1, decimals: 2,
-      desc: "Roues droites, le robot avance jusqu'à voir la ligne. S'il ne la trouve pas avant cette durée, il s'arrête en erreur (état Failure).",
-      rec: [1, 5], hard: [0.5, 60], live: 'fsm.config.avoidance.return_time_s', dist: { speedKey: 'AVOID_RETURN_SPEED', prefix: 'au plus' } },
-    { service: 'FSM', key: 'AVOID_RETURN_SPEED', group: 'avoid', title: 'Étapes 11-12 · Vitesse de recherche de la ligne', unit: 'm/s', def: 0.16, step: 0.01, decimals: 2,
-      desc: "Vitesse pendant la recherche de la ligne. Trop rapide : il peut dépasser la ligne sans la voir.",
-      rec: [0.12, 0.25], hard: [0.05, 0.6], live: 'fsm.config.avoidance.return_speed' },
-
-    // ---- Moteurs et direction ----
+    { service: 'FSM', key: 'AVOID_TURN_TO_LINE_DIST_M', group: 'avoid', title: 'Étape 10 · Distance du virage de retour', unit: 'm', def: 0.145, step: 0.01, decimals: 3,
+      desc: "Distance parcourue roues braquées pour revenir vers la ligne.", hard: [0.01, 3] },
+    { service: 'FSM', key: 'AVOID_RETURN_DIST_M', group: 'avoid', title: 'Étapes 11-12 · Distance maximale de recherche', unit: 'm', def: 0.563, step: 0.01, decimals: 3,
+      desc: "Le robot s’arrête en erreur si la ligne reste introuvable après cette distance estimée.", hard: [0.02, 3] },
     { service: 'MOTORS', key: 'STEERING_OFFSET', group: 'motors', title: 'Trim de la direction', unit: '°', def: 0, step: 0.5, decimals: 1,
       desc: "Corrige un défaut d'alignement des roues : si le robot dévie d'un côté en ligne droite, décale la direction de quelques degrés dans l'autre sens.",
       rec: [-10, 10], live: 'motors.config.steering_offset' },
@@ -927,17 +902,17 @@ function buildParamRow(p) {
     const reset = el('button', 'btn-sm btn-icon', '↺');
     reset.type = 'button';
     reset.title = 'Remettre la valeur par défaut dans le champ (sans l’envoyer)';
-    reset.addEventListener('click', () => { input.value = String(p.def); markTouched(p); updateHint(p); updateDependentHints(p); });
+    reset.addEventListener('click', () => { input.value = String(p.def); markTouched(p); updateHint(p); });
     controls.appendChild(apply);
     controls.appendChild(reset);
     row.appendChild(controls);
 
-    const onEdit = () => { markTouched(p); updateHint(p); updateDependentHints(p); };
+    const onEdit = () => { markTouched(p); updateHint(p); };
     input.addEventListener('input', onEdit);
     input.addEventListener('change', onEdit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyParam(p); });
 
-    paramState[id] = { p, row, input, hint, live, touched: false, sent: null, confirmedUntil: 0, liveSeen: false };
+    paramState[id] = { p, row, input, hint, live, touched: false, sent: null, confirmedUntil: 0, liveSeen: false, liveRevision: 0 };
     return row;
 }
 
@@ -953,21 +928,11 @@ function markTouched(p) {
 }
 
 // ------------------------------------------------------------------------------
-// Avertissements sous chaque champ (plage conseillée, limites du robot, distance estimée)
+// Avertissements sous chaque champ (plage conseillée et limites du robot)
 // ------------------------------------------------------------------------------
 function currentInputValue(p) {
     const v = parseFloat(paramState[paramId(p)].input.value);
-    return isNaN(v) ? null : v;
-}
-
-function currentInputValueByKey(key) {
-    const other = PARAMS.find((x) => x.key === key && x.service === 'FSM');
-    return other ? currentInputValue(other) : null;
-}
-
-// Les durées affichent une distance qui dépend d'une vitesse réglée ailleurs : on les recalcule quand cette vitesse change
-function updateDependentHints(p) {
-    PARAMS.filter((q) => q.dist && q.dist.speedKey === p.key && q.service === p.service).forEach(updateHint);
+    return Number.isFinite(v) ? v : null;
 }
 
 function updateHint(p) {
@@ -980,19 +945,16 @@ function updateHint(p) {
         parts.push('Saisis un nombre.');
         level = 'warn';
     } else if (p.hard && (v < p.hard[0] || v > p.hard[1])) {
-        const kept = Math.min(p.hard[1], Math.max(p.hard[0], v));
-        parts.push(`⛔ Le robot ramènera cette valeur à ${withUnit(kept, p.unit, p.decimals + 1)} (limite ${fmtRange(p.hard, p.unit, p.decimals + 1)}).`);
+        if (p.rejectOutsideHard) {
+            parts.push(`⛔ Le robot accepte une valeur de ${fmtRange(p.hard, p.unit, p.decimals + 1)}.`);
+        } else {
+            const kept = Math.min(p.hard[1], Math.max(p.hard[0], v));
+            parts.push(`⛔ Le robot ramènera cette valeur à ${withUnit(kept, p.unit, p.decimals + 1)} (limite ${fmtRange(p.hard, p.unit, p.decimals + 1)}).`);
+        }
         level = 'limit';
     } else if (p.rec && (v < p.rec[0] || v > p.rec[1])) {
         parts.push(`⚠ Hors de la plage conseillée (${fmtRange(p.rec, p.unit, p.decimals + 1)}) : le robot l'accepte quand même.`);
         level = 'warn';
-    }
-
-    if (v !== null && p.dist) {
-        const speed = p.dist.speed !== undefined ? p.dist.speed : currentInputValueByKey(p.dist.speedKey);
-        if (speed !== null && speed !== undefined) {
-            parts.push(`≈ ${p.dist.prefix ? p.dist.prefix + ' ' : ''}${(v * speed * 100).toFixed(0)} cm parcourus (${withUnit(speed, 'm/s')} × ${withUnit(v, 's')}).`);
-        }
     }
 
     st.hint.textContent = parts.join(' ');
@@ -1028,22 +990,19 @@ function updateParamsLive(telem) {
         const robot = valNum(getPath(telem, p.live), NaN);
         if (isNaN(robot)) continue;
 
+        st.lastValue = robot;
+        st.liveRevision++;
+
         // Premier retour du robot : le champ part de la vraie valeur, pas de la valeur par défaut
         if (!st.liveSeen) {
             st.liveSeen = true;
             if (!st.touched) {
                 st.input.value = p.options ? String(robot) : String(Number(robot.toFixed(Math.max(p.decimals + 1, 3))));
                 updateHint(p);
-                updateDependentHints(p);
             }
         }
 
-        const text = formatLive(p, robot, st);
-        updateText(st.live, `live_${id}`, text.message);
-        if (lastRendered[`livecls_${id}`] !== text.cls) {
-            st.live.className = 'live-tag' + (text.cls ? ' ' + text.cls : '');
-            lastRendered[`livecls_${id}`] = text.cls;
-        }
+        renderParamLive(st);
 
         // « modifié » = le champ est différent de ce que le robot a vraiment
         const inputVal = currentInputValue(p);
@@ -1051,29 +1010,35 @@ function updateParamsLive(telem) {
     }
 }
 
-function formatLive(p, robot, st) {
-    const shown = p.options ? labelOf(p, robot) : withUnit(robot, p.unit, p.decimals);
+function renderParamLive(st) {
+    const { p, lastValue: robot } = st;
+    const id = paramId(p);
+    const shown = robot === undefined ? '—' : p.options ? labelOf(p, robot) : withUnit(robot, p.unit, p.decimals);
     const req = st.sent;
-    if (!req && st.confirmedUntil > Date.now()) {
-        return { message: `✓ Confirmé par le robot : ${shown}`, cls: 'synced' };
+    let message = `Actuel (robot) : ${shown}`;
+    let cls = '';
+
+    if (req?.error) {
+        message = `⚠ ${req.error} · Actuel (robot) : ${shown}`;
+        cls = 'mismatch';
+    } else if (req?.sent && st.liveRevision > req.liveRevision && sameValue(robot, req.value)) {
+        st.sent = null;
+        st.confirmedUntil = Date.now() + APPLY_CONFIRM_TIMEOUT_MS;
+        message = `✓ Confirmé par le robot : ${shown}`;
+        cls = 'synced';
+    } else if (req) {
+        message = `⏳ En attente du robot · Actuel : ${shown}`;
+        cls = 'pending';
+    } else if (st.confirmedUntil > Date.now()) {
+        message = `✓ Confirmé par le robot : ${shown}`;
+        cls = 'synced';
     }
-    if (req) {
-        if (sameValue(robot, req.value)) {
-            st.sent = null;                                          // fini : on n'attend plus rien de ce réglage
-            st.confirmedUntil = Date.now() + APPLY_CONFIRM_TIMEOUT_MS;
-            return { message: `✓ Confirmé par le robot : ${shown}`, cls: 'synced' };
-        }
-        if (Date.now() - req.time < APPLY_CONFIRM_TIMEOUT_MS) {
-            return { message: `⏳ Envoi… (actuel : ${shown})`, cls: 'pending' };
-        }
-        const asked = p.options ? labelOf(p, req.value) : withUnit(req.value, p.unit, p.decimals);
-        return { message: `⚠ Le robot a gardé ${shown} au lieu de ${asked} (limite ou refus)`, cls: 'mismatch' };
+
+    updateText(st.live, `live_${id}`, message);
+    if (lastRendered[`livecls_${id}`] !== cls) {
+        st.live.className = 'live-tag' + (cls ? ' ' + cls : '');
+        lastRendered[`livecls_${id}`] = cls;
     }
-    const inputVal = currentInputValue(p);
-    if (inputVal !== null && sameValue(robot, inputVal)) {
-        return { message: `✓ Actuel (robot) : ${shown}`, cls: 'synced' };
-    }
-    return { message: `Actuel (robot) : ${shown}`, cls: '' };
 }
 
 // ------------------------------------------------------------------------------
@@ -1106,15 +1071,35 @@ async function applyParam(p) {
         logConsole(`[ERR] Valeur invalide saisie pour ${p.service}.${p.key}`, 'error');
         return;
     }
+    if (p.rejectOutsideHard && (value < p.hard[0] || value > p.hard[1])) {
+        updateHint(p);
+        return;
+    }
     // Valeur que le robot devrait avoir après avoir appliqué ses propres limites
     const expected = p.hard ? Math.min(p.hard[1], Math.max(p.hard[0], value)) : value;
-    st.sent = { value: expected, time: Date.now() };
+    const request = { value: expected, liveRevision: st.liveRevision };
+    st.sent = request;
+    st.confirmedUntil = 0;
     st.touched = false;
     st.row.classList.remove('dirty');
+    // Attendre une nouvelle trame avant de comparer la valeur du robot.
     updateText(st.live, `live_${paramId(p)}`, '⏳ Envoi…');
     st.live.className = 'live-tag pending';
     lastRendered[`livecls_${paramId(p)}`] = 'pending';
+    if (p.live) {
+        setTimeout(() => {
+            if (st.sent !== request || request.error) return;
+            request.error = 'Réglage non confirmé';
+            renderParamLive(st);
+        }, APPLY_CONFIRM_TIMEOUT_MS);
+    }
     const ok = await sendConfig(p.service, p.key, value);
+    if (st.sent !== request) return;
+    if (p.live) {
+        request.sent = ok;
+        if (!ok) request.error = 'Envoi échoué';
+        renderParamLive(st);
+    }
     if (!p.live) {
         // Le robot ne renvoie pas cette valeur : on ne peut pas la confirmer
         const unit = p.unit ? ' ' + p.unit : '';
@@ -1145,9 +1130,14 @@ function applyCustomConfig() {
     const valInput = document.getElementById('cfg-custom-val');
     if (!srv || !keyInput || !valInput) return;
     const key = keyInput.value.trim();
-    const val = parseFloat(valInput.value);
-    if (!key || isNaN(val)) {
+    const val = Number(valInput.value);
+    if (!key || !valInput.value.trim() || !Number.isFinite(val)) {
         logConsole('[ERR] Veuillez renseigner une clé valide et une valeur numérique', 'error');
+        return;
+    }
+    const param = PARAMS.find((p) => p.service === srv.value && p.key === key.toUpperCase());
+    if (param?.rejectOutsideHard && (val < param.hard[0] || val > param.hard[1])) {
+        logConsole(`[ERR] ${key} : valeur attendue de ${fmtRange(param.hard, param.unit, param.decimals)}`, 'error');
         return;
     }
     sendConfig(srv.value, key, val);

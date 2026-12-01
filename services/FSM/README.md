@@ -56,3 +56,35 @@ cmake --build . --target static
 ```bash
 ./FSM
 ```
+
+## Réglage du mouvement
+
+`SPEED_MPS` est la vitesse de référence en m/s pour le suivi de ligne, le
+contournement et le recul. La plage acceptée par la FSM va de 0,05 à 0,32 m/s.
+La limite basse est une borne logicielle. La capacité à démarrer à faible vitesse
+dépend de la zone morte réelle des moteurs.
+
+La FSM réduit la consigne en virage et à l’approche d’un obstacle. Elle calcule
+l’accélération nominale à partir de la coupelle et convertit la consigne
+profilée selon la calibration de 0,32 m/s à 50 % de PWM.
+
+Pour migrer un `fsm.conf` personnalisé, recopier la valeur de
+`STRAIGHT_CRUISE_SPEED` dans `SPEED_MPS` si elle est dans la plage acceptée,
+puis supprimer les anciennes clés de vitesse et de puissance.
+Les anciens délais de progression de l’évitement sont remplacés par les
+distances `AVOID_*_DIST_M`. Pour une géométrie personnalisée, relever les
+distances à la vitesse de calibration avant de migrer.
+
+Les clients qui règlent la vitesse envoient la clé `SPEED_MPS` à la FSM.
+La télémétrie garde ses champs existants. Les champs de vitesse du recul,
+de la diagonale et du retour reflètent la consigne commune. Les anciens champs
+de durée sont des estimations nominales distance / vitesse. Le retour termine
+sur détection de ligne. La limite de distance de recherche et l’échéance
+globale arrêtent une manœuvre inaboutie.
+
+`MAX_ACCELERATION` règle la rampe longitudinale en m/s². La FSM accepte de
+0,05 à 0,735, avec 0,735 par défaut. Une valeur plus basse adoucit les
+départs et les freinages et fait anticiper l’approche d’un obstacle.
+Le réglage peut être modifié à chaud sans réinitialiser la vitesse profilée.
+La FSM conserve la dernière valeur appliquée en cas de rejet ou d’échec de
+sauvegarde. La coupure d’urgence reste immédiate.

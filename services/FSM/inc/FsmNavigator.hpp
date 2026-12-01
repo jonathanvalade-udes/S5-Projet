@@ -24,15 +24,14 @@ public:
     FsmNavigator();
     ~FsmNavigator() = default;
 
-    void init(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel);
-    void update_controllers(float kp, float kd, float cruise_speed, float min_curve_speed, float max_accel);
+    void init(float kp, float kd, float speed_mps);
+    void update_controllers(float kp, float kd, float speed_mps);
 
     FsmNavOutput step(shared::fsm::MachineStates current_state, float dt,
                       float current_dist_cm, const float line_darkness[5],
-                      bool start_triggered, float avoid_side, float obstacle_stop_dist_cm,
-                      float reverse_speed, float curve_safety_factor);
+                      bool start_triggered, float avoid_side, float obstacle_stop_dist_cm);
 
-    /// Reglages de l'evitement d'obstacle (12 etapes : angles, durees, vitesses), lus dans fsm.conf.
+    /// Reglages de l'evitement d'obstacle (angles et distances), lus dans fsm.conf.
     void set_avoidance(const AvoidanceSettings& settings) { m_obstacle_avoidance.set_settings(settings); }
 
     /// Reglages de l'approche d'un obstacle : distance de ralentissement, marge avant l'evitement, attente apres l'arret.
@@ -43,23 +42,23 @@ public:
     const PolynomialLineTracker& get_line_tracker() const { return m_poly_tracker; }
     void set_steering_offset(float offset) { m_poly_tracker.set_offset(offset); }
     float get_current_speed() const;
-    float compute_bounded_velocity(float desired_v, float dt);
-    /// Puissance moteur (%) pour une vitesse donnee : vitesse / croisiere x power_at_cruise_pct.
-    float compute_motor_power(float bounded_v, float cruise_speed, float power_at_cruise_pct = REFERENCE_POWER_PCT);
+    float compute_bounded_velocity(float desired_v, float dt, float steering_deg = 0.0f);
+    static float compute_motor_power(float bounded_v);
+    static bool is_valid_speed(float speed_mps);
+    bool set_max_acceleration(float value);
+    float max_acceleration() const { return m_max_acceleration; }
+    static bool is_valid_acceleration(float value);
 
     /// Vrai si la puissance moteur doit etre coupee d'un coup : urgence demandee, Failure ou Abort. L'etat Stopped n'en fait PAS
     /// partie : a l'arrivee (ou en pause) le profil de vitesse freine progressivement (acceleration maximale), ce qui evite de
     /// faire tomber la bille. Une coupure brusque a pleine vitesse la ferait tomber.
     static bool must_cut_power(shared::fsm::MachineStates state, bool req_emergency);
 
-    /// Puissance (%) a la vitesse de croisiere. 50 = reference validee (environ 0,32 m/s) sur laquelle l'evitement est calibre.
     static constexpr float REFERENCE_POWER_PCT = 50.0f;
-    /// Bornes de MAX_POWER_PCT (puissance a la croisiere) et de STRAIGHT_CRUISE_SPEED : seulement des valeurs absurdes
-    /// sont refusees (un moteur ne tourne pas sous quelques % de puissance, et la puissance ne depasse pas 100 %).
-    static constexpr float MIN_POWER_PCT = 5.0f;
-    static constexpr float MAX_POWER_PCT = 100.0f;
-    static constexpr float MIN_CRUISE_SPEED = 0.05f;
-    static constexpr float MAX_CRUISE_SPEED = 2.0f;
+    static constexpr float DEFAULT_SPEED_MPS = picar::constants::PHYSICAL_SPEED_AT_HALF_THROTTLE;
+    // Limite g * profondeur / rayon, arrondie vers le bas.
+    static constexpr float CUP_ACCEL_LIMIT = 0.735f;
+    static constexpr float MIN_ACCELERATION = 0.05f;
 
     static constexpr float LINE_NOISE_FLOOR = 0.05f;
     static constexpr float LINE_DARKNESS_GAMMA = 1.0f;
@@ -69,7 +68,8 @@ public:
     static void shape_line_darkness(const float raw[5], float shaped[5]);
 
     /// Plafonne la vitesse pour pouvoir s'arreter a obstacle_stop_dist_cm sans depasser a_max (v = sqrt(2*a*d)).
-    float limit_approach_speed(float desired_v, float current_dist_cm, float obstacle_stop_dist_cm) const;
+    float limit_approach_speed(float desired_v, float current_dist_cm, float obstacle_stop_dist_cm,
+                               float steering_deg = 0.0f, float dt = 0.02f) const;
 
 private:
     std::unique_ptr<LineFollowerController> m_line_controller;
@@ -78,8 +78,12 @@ private:
     ObstacleAvoidance m_obstacle_avoidance;
     ObstacleTuning m_tuning;
 
-    float m_cruise_speed{0.35f};
-    float m_min_curve_speed{0.17f};
+    float limit_curve_speed(float target, float steering_deg) const;
+
+    float longitudinal_limit(float speed, float steering_deg) const;
+
+    float m_speed_mps{DEFAULT_SPEED_MPS};
+    float m_max_acceleration{CUP_ACCEL_LIMIT};
     float m_last_steer_degrees{0.0f};
     float m_state_timer{0.0f};
     float m_state_distance{0.0f};

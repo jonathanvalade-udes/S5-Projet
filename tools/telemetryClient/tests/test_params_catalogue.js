@@ -67,14 +67,17 @@ function tableLimits(header, key) {
 }
 const avoidHeader = read('services/FSM/inc/AvoidanceSettings.hpp');
 const tuningHeader = read('services/FSM/inc/ObstacleTuning.hpp');
-const navHeader = read('services/FSM/inc/FsmNavigator.hpp');
-const constant = (name) => parseFloat(navHeader.match(new RegExp(`${name} = ([-0-9.]+)f`))[1]);
+const navCpp = read('services/FSM/src/FsmNavigator.cpp');
+const calibrationHeader = read('services/libs/shared-headers/control/picar_constants.hpp');
+const minimumSpeed = Number(navCpp.match(/MIN_SPEED_MPS = ([0-9.]+)f/)[1]);
+const maximumSpeed = Number(calibrationHeader.match(/PHYSICAL_SPEED_AT_HALF_THROTTLE = ([0-9.]+)f/)[1]);
 const fsmCpp = read('services/FSM/src/FSM.cpp');
 const sensorsCpp = read('services/Sensors/src/Sensors.cpp');
+const navHeader = read('services/FSM/inc/FsmNavigator.hpp');
+const accelerationLimit = (key) => Number(navHeader.match(new RegExp(key + ' = ([0-9.]+)f'))[1]);
 const robotLimits = {
-    'FSM.MAX_POWER_PCT': [constant('MIN_POWER_PCT'), constant('MAX_POWER_PCT')],
-    'FSM.STRAIGHT_CRUISE_SPEED': [constant('MIN_CRUISE_SPEED'), constant('MAX_CRUISE_SPEED')],
-    'FSM.CURVE_SAFETY_FACTOR': (() => { const m = fsmCpp.match(/m_curve_safety_factor = std::clamp\(value, ([0-9.]+)f, ([0-9.]+)f\)/); return m && [parseFloat(m[1]), parseFloat(m[2])]; })(),
+    'FSM.MAX_ACCELERATION': [accelerationLimit('MIN_ACCELERATION'), accelerationLimit('CUP_ACCEL_LIMIT')],
+    'FSM.SPEED_MPS': [minimumSpeed, maximumSpeed],
     'FSM.HZ': (() => { const m = fsmCpp.match(/m_hz = std::clamp\(static_cast<int>\(value\), (\d+), (\d+)\)/); return m && [parseInt(m[1]), parseInt(m[2])]; })(),
     'SENSORS.FILTER_ALPHA': (() => { const m = sensorsCpp.match(/m_filter_alpha = std::clamp\(value, ([0-9.]+)f, ([0-9.]+)f\)/); return m && [parseFloat(m[1]), parseFloat(m[2])]; })(),
     'SENSORS.MEDIAN_WINDOW': [1, 15],
@@ -96,11 +99,11 @@ for (const p of PARAMS) {
     seen.add(id);
     check(groupIds.has(p.group), `${id} : groupe inconnu "${p.group}"`);
     check(typeof p.title === 'string' && p.title.length > 0 && typeof p.desc === 'string' && p.desc.length > 20, `${id} : titre ou description manquant`);
-    check(p.options || p.step > 0, `${id} : pas (step) manquant`);
+    check(p.readOnly || p.options || p.step > 0, `${id} : pas (step) manquant`);
 
     // Accepté par le service
     const src = serviceSource[p.service];
-    check(src && src.includes(`"${p.key}"`), `${id} : la clé n'existe pas dans le code du service ${p.service}`);
+    check(p.readOnly || (src && src.includes(`"${p.key}"`)), `${id} : la clé n'existe pas dans le code du service ${p.service}`);
 
     // Cohérence interne
     if (p.hard) check(p.def >= p.hard[0] && p.def <= p.hard[1], `${id} : défaut ${p.def} hors des limites ${p.hard}`);
@@ -133,25 +136,73 @@ for (const p of PARAMS) {
     } else if (p.hard && p.service === 'FSM') {
         check(false, `${id} : des limites sont affichées (${p.hard}) mais je n'en trouve aucune dans le code du robot`);
     }
-    if (p.dist && p.dist.speedKey) check(PARAMS.some((q) => q.key === p.dist.speedKey), `${id} : speedKey ${p.dist.speedKey} introuvable`);
 }
 
 // Toute clé que le FSM accepte (hors celles volontairement absentes) doit être dans l'interface
 const apply = fsmCpp.slice(fsmCpp.indexOf('bool FSM::apply_config_key'));
 const acceptedByFsm = [...apply.matchAll(/key == "([A-Z0-9_]+)"/g)].map((m) => m[1]);
-const notInUi = { REVERSE_SPEED: 'sans effet depuis la manœuvre en 12 étapes' };
 for (const key of acceptedByFsm) {
-    if (!(key in notInUi)) check(PARAMS.some((p) => p.service === 'FSM' && p.key === key), `FSM.${key} est accepté par le FSM mais absent de l'interface`);
+    check(PARAMS.some((p) => p.service === 'FSM' && p.key === key && !p.readOnly), `FSM.${key} est accepté par le FSM mais absent de l'interface`);
 }
 for (const key of [...avoidHeader.matchAll(/\{"(AVOID_[A-Z0-9_]+)"/g), ...tuningHeader.matchAll(/\{"(OBSTACLE_[A-Z0-9_]+)"/g)].map((m) => m[1])) {
     check(PARAMS.some((p) => p.key === key), `${key} est accepté par le FSM mais absent de l'interface`);
 }
-for (const key of ['AUTO_START_DELAY', 'REVERSE_SPEED']) {
-    check(!PARAMS.some((p) => p.key === key), `${key} ne devrait plus être dans l'interface (${key === 'REVERSE_SPEED' ? notInUi[key] : "le FSM ne l'accepte pas"})`);
+const speedControls = PARAMS.filter((p) => p.group === 'speed' && p.unit === 'm/s');
+check(speedControls.length === 1 && speedControls[0].key === 'SPEED_MPS', 'un seul réglage de vitesse est attendu');
+check(speedControls[0]?.rejectOutsideHard, 'SPEED_MPS doit refuser les valeurs hors limites');
+const acceleration = PARAMS.find((p) => p.key === 'MAX_ACCELERATION');
+check(acceleration?.rejectOutsideHard && !acceleration.readOnly && acceleration.live === 'fsm.config.max_acceleration',
+    'la limite d’accélération doit être modifiable et confirmée par la télémétrie');
+for (const key of ['AUTO_START_DELAY', 'MAX_POWER_PCT', 'STRAIGHT_CRUISE_SPEED', 'MIN_CURVE_SPEED',
+    'CURVE_SAFETY_FACTOR', 'REVERSE_SPEED', 'AVOID_DIAG_SPEED', 'AVOID_RETURN_SPEED',
+    'AVOID_TIME_1_S', 'AVOID_DIAG_TIME_S', 'AVOID_TIME_2_S', 'AVOID_PARALLEL_TIME_S', 'AVOID_TIME_3_S', 'AVOID_RETURN_TIME_S']) {
+    check(!PARAMS.some((p) => p.key === key), `${key} ne devrait plus être dans l’interface`);
 }
 
-if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
-    process.exit(1);
+async function checkAccelerationFlow() {
+    const assert = require('node:assert/strict');
+    const requests = [];
+    const timers = [];
+    sandbox.requests = requests;
+    sandbox.timers = timers;
+    sandbox.setTimeout = (cb) => timers.push(cb);
+    sandbox.fetch = async (url, options) => {
+        requests.push([url, JSON.parse(options.body)]);
+        return { ok: !sandbox.failRequest, status: 503, json: async () => ({}) };
+    };
+    const run = (code) => vm.runInContext(code, sandbox);
+    run(`
+        logConsole = () => {};
+        const accel = PARAMS.find((p) => p.key === 'MAX_ACCELERATION');
+        const speedState = {
+            p: accel, input: { value: '0.40', classList: { toggle() {} } },
+            row: { classList: { remove() {}, toggle() {} } },
+            hint: {}, live: {}, liveSeen: true, liveRevision: 0, touched: false
+        };
+        paramState[paramId(accel)] = speedState;
+    `);
+    await run('applyParam(accel)');
+    assert.deepEqual(requests[0], ['/api/command', { service: 'FSM', key: 'MAX_ACCELERATION', value: 0.4 }]);
+    assert.match(run('speedState.live.textContent'), /En attente/);
+    run('updateParamsLive({ fsm: { config: { max_acceleration: 0.4 } } })');
+    assert.match(run('speedState.live.textContent'), /Confirmé/);
+    run("speedState.input.value = '0.5'");
+    await run('applyParam(accel)');
+    timers.at(-1)();
+    assert.match(run('speedState.live.textContent'), /non confirmé.*0.4/);
+    sandbox.failRequest = true;
+    await run('applyParam(accel)');
+    assert.match(run('speedState.live.textContent'), /Envoi échoué.*0.4/);
+    run("speedState.input.value = '0.74'");
+    await run('applyParam(accel)');
+    assert.equal(requests.length, 3);
+    assert.match(run('speedState.hint.textContent'), /0.735/);
 }
-console.log('test_params_catalogue : tous les tests passent');
+
+checkAccelerationFlow().then(() => {
+    if (failures > 0) process.exitCode = 1;
+    else console.log('test_params_catalogue : tous les tests passent');
+}).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

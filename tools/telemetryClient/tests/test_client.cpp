@@ -152,8 +152,8 @@ void mock_telemetry_server(std::atomic<bool>& server_running, std::atomic<bool>&
                 assert(ch->serviceID == shared::commands::ServiceID::FSM);
                 assert(p.size() == sizeof(shared::commands::CommandsHeader) + sizeof(shared::commands::config::SetConfigPayload));
                 const auto* cfg = reinterpret_cast<const shared::commands::config::SetConfigPayload*>(p.data() + sizeof(shared::commands::CommandsHeader));
-                assert(std::string(cfg->key) == "CURVE_SAFETY_FACTOR");
-                assert(std::abs(cfg->value - 0.85f) < 0.001f);
+                assert(std::string(cfg->key) == "MAX_ACCELERATION");
+                assert(std::abs(cfg->value - 0.40f) < 0.001f);
                 got_set_config = true;
             }
 
@@ -201,7 +201,9 @@ int main() {
     std::cout << "  ✓ Réception, désérialisation et CRC32 du paquet de télémétrie validés." << std::endl;
 
     // Test conversion JSON enrichie
+    received_telem.fsm.config.max_acceleration = 0.735f;
     std::string json_str = telemetry::ProtocolHandler::telemetry_to_json(received_telem, seq);
+    assert(json_str.find("\"max_acceleration\":0.735000") != std::string::npos);
     assert(json_str.find("\"state_name\":\"LineFollowingForward\"") != std::string::npos);
     assert(json_str.find("\"requested_state_name\":\"LineFollowingForward\"") != std::string::npos);
     assert(json_str.find("\"calc_dist_cm\":37.50") != std::string::npos);
@@ -251,7 +253,7 @@ int main() {
 
     // Test envoi de commandes conformes shared-headers avec CRC32
     assert(proto.send_command(client, "trigger_start", 200));
-    assert(proto.send_set_config(client, shared::commands::ServiceID::FSM, "CURVE_SAFETY_FACTOR", 0.85f, 201));
+    assert(proto.send_set_config(client, shared::commands::ServiceID::FSM, "MAX_ACCELERATION", 0.40f, 201));
     std::cout << "  ✓ Transmission de commandes binaires SetActive et SetConfigKey (CommandsHeader 72 o + CRC32) validée." << std::endl;
 
     if (srv_thread.joinable()) {

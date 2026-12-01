@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <limits>
 
 namespace services {
 
@@ -39,7 +40,7 @@ void FSM::transition_to(shared::fsm::MachineStates new_state) {
 }
 
 void FSM::update_controllers() {
-    m_navigator.update_controllers(m_line_kp, m_line_kd, m_straight_cruise_speed, m_min_curve_speed, m_max_acceleration);
+    m_navigator.update_controllers(m_line_kp, m_line_kd, m_speed_mps);
 }
 
 bool FSM::init() {
@@ -72,19 +73,31 @@ bool FSM::init() {
         return false;
     }
 
-    m_straight_cruise_speed = std::clamp(m_ipc_handler.get_float("STRAIGHT_CRUISE_SPEED", m_straight_cruise_speed),
-                                         FsmNavigator::MIN_CRUISE_SPEED, FsmNavigator::MAX_CRUISE_SPEED);
-    m_max_power_pct         = std::clamp(m_ipc_handler.get_float("MAX_POWER_PCT", m_max_power_pct),
-                                         FsmNavigator::MIN_POWER_PCT, FsmNavigator::MAX_POWER_PCT);
-    std::cout << "[FSM] Puissance moteur a la croisiere : " << m_max_power_pct << " % (croisiere " << m_straight_cruise_speed
-              << ")" << std::endl;
-    m_min_curve_speed       = m_ipc_handler.get_float("MIN_CURVE_SPEED", m_min_curve_speed);
-    m_curve_safety_factor   = m_ipc_handler.get_float("CURVE_SAFETY_FACTOR", m_curve_safety_factor);
-    m_max_acceleration      = m_ipc_handler.get_float("MAX_ACCELERATION", m_max_acceleration);
+    if (m_ipc_handler.has_key("SPEED_MPS")) {
+        m_speed_mps = m_ipc_handler.get_float("SPEED_MPS", std::numeric_limits<float>::quiet_NaN());
+        if (!FsmNavigator::is_valid_speed(m_speed_mps)) {
+            std::cerr << "[FSM] SPEED_MPS invalide (plage : 0,05 a 0,32 m/s)" << std::endl;
+            return false;
+        }
+    }
+    const float max_acceleration = m_ipc_handler.get_float("MAX_ACCELERATION", FsmNavigator::CUP_ACCEL_LIMIT);
+    if (!m_navigator.set_max_acceleration(max_acceleration)) {
+        std::cerr << "[FSM] MAX_ACCELERATION invalide (plage : 0,05 a 0,735 m/s²)" << std::endl;
+        return false;
+    }
+    for (const char* key : {"STRAIGHT_CRUISE_SPEED", "MIN_CURVE_SPEED", "REVERSE_SPEED",
+                            "AVOID_DIAG_SPEED", "AVOID_RETURN_SPEED",
+                            "MAX_POWER_PCT", "CURVE_SAFETY_FACTOR", "AVOID_TIME_1_S", "AVOID_DIAG_TIME_S",
+                            "AVOID_TIME_2_S", "AVOID_PARALLEL_TIME_S", "AVOID_TIME_3_S", "AVOID_RETURN_TIME_S"}) {
+        if (m_ipc_handler.has_key(key)) {
+            std::cerr << "[FSM] Cle obsolete ignoree : " << key
+                      << " (voir la migration dans la documentation FSM)" << std::endl;
+        }
+    }
+    std::cout << "[FSM] Vitesse commune : " << m_speed_mps << " m/s" << std::endl;
     m_line_kp               = m_ipc_handler.get_float("LINE_KP", m_line_kp);
     m_line_kd               = m_ipc_handler.get_float("LINE_KD", m_line_kd);
     m_obstacle_stop_dist_cm = m_ipc_handler.get_float("OBSTACLE_STOP_DIST_CM", m_obstacle_stop_dist_cm);
-    m_reverse_speed         = m_ipc_handler.get_float("REVERSE_SPEED", m_reverse_speed);
     m_avoid_side            = m_ipc_handler.get_float("AVOID_SIDE", m_avoid_side);
     apply_avoid_side_env(m_avoid_side);
     // Reglages de l'evitement (12 etapes) : chaque cle AVOID_* est lue dans fsm.conf et bornee
@@ -100,15 +113,10 @@ bool FSM::init() {
     std::cout << "[FSM] Obstacle : ralentit a " << m_obstacle_tuning.slowdown_dist_cm << " cm, s'arrete a " << m_obstacle_stop_dist_cm
               << " cm, evite si encore a +" << m_obstacle_tuning.avoid_margin_cm << " cm apres " << m_obstacle_tuning.stop_wait_s
               << " s d'arret" << std::endl;
-    std::cout << "[FSM] Evitement (angle/duree) : etape 2-3 " << m_avoid.angle1_deg << " deg " << m_avoid.time1_s
-              << " s | 4-5 droit " << m_avoid.diag_time_s << " s a " << m_avoid.diag_speed << " m/s | 6-7 " << m_avoid.angle2_deg
-              << " deg " << m_avoid.time2_s << " s | 8 droit " << m_avoid.parallel_time_s << " s | 9-10 " << m_avoid.angle3_deg
-              << " deg " << m_avoid.time3_s << " s | 11-12 droit jusqu'a la ligne (max " << m_avoid.return_time_s << " s a "
-              << m_avoid.return_speed << " m/s) | recul " << m_avoid.reverse_dist_m << " m" << std::endl;
     std::cout << "[FSM] Contournement des obstacles par la " << (m_avoid_side < 0.0f ? "GAUCHE" : "DROITE") << std::endl;
     m_hz = std::clamp(static_cast<int>(m_ipc_handler.get_float("HZ", static_cast<float>(m_hz))), 10, 10000);
 
-    m_navigator.init(m_line_kp, m_line_kd, m_straight_cruise_speed, m_min_curve_speed, m_max_acceleration);
+    m_navigator.init(m_line_kp, m_line_kd, m_speed_mps);
 
     if (!m_shm_bridge.init(shared::fsm::MachineStates::Init)) {
         std::cerr << "[FSM] Failed to initialize SHM bridge!" << std::endl;
@@ -121,19 +129,19 @@ bool FSM::init() {
 }
 
 void FSM::run() {
-    const auto period = std::chrono::nanoseconds(1000000000LL / m_hz);
     auto next_deadline = std::chrono::steady_clock::now();
-    const float dt = 1.0f / static_cast<float>(m_hz);
-    const int max_watchdog_cycles = (m_hz * 250) / 1000;
     uint64_t loop_count = 0;
 
     std::cout << "[FSM] Navigation & Avoidance loop started at " << m_hz << " Hz." << std::endl;
 
     while (m_running.load(std::memory_order_relaxed)) {
-        next_deadline += period;
-
         // 1. Process non-blocking IPC commands (/tmp/fsm.sock)
         m_ipc_handler.process_pending_commands();
+
+        const auto period = std::chrono::nanoseconds(1000000000LL / m_hz);
+        const float dt = std::chrono::duration<float>(period).count();
+        const int max_watchdog_cycles = (m_hz * 250) / 1000;
+        next_deadline += period;
 
         // 2. Read sensors from SHM
         float current_dist_cm = 100.0f;
@@ -172,20 +180,16 @@ void FSM::run() {
         bool start_triggered = m_event_pipe.check_start_trigger();
 
         FsmNavOutput nav_out = m_navigator.step(m_current_state, dt, current_dist_cm, line_darkness,
-                                                start_triggered, m_avoid_side, m_obstacle_stop_dist_cm,
-                                                m_reverse_speed, m_curve_safety_factor);
+                                                start_triggered, m_avoid_side, m_obstacle_stop_dist_cm);
 
         if (nav_out.state_changed) {
             transition_to(nav_out.next_state);
         }
 
         // 6. Smooth velocity profiling & power computation
-        float bounded_velocity = m_navigator.compute_bounded_velocity(nav_out.desired_velocity, dt);
-        // L'evitement d'obstacle garde la puissance de reference (ses durees sont calibrees pour elle) ; le reste suit MAX_POWER_PCT
-        const bool avoiding = (m_current_state == shared::fsm::MachineStates::RightDeviation ||
-                               m_current_state == shared::fsm::MachineStates::LeftDeviation);
-        float motor_power_pct = m_navigator.compute_motor_power(bounded_velocity, m_straight_cruise_speed,
-                                                                avoiding ? FsmNavigator::REFERENCE_POWER_PCT : m_max_power_pct);
+        const float bounded_velocity = m_navigator.compute_bounded_velocity(nav_out.desired_velocity, dt,
+                                                                            nav_out.desired_steering);
+        float motor_power_pct = FsmNavigator::compute_motor_power(bounded_velocity);
         // Coupure immediate seulement en urgence/echec. En Stopped (arrivee, pause), la vitesse suit le profil de freinage
         // (acceleration maximale) jusqu'a zero : une coupure brusque a pleine vitesse fait tomber la bille.
         if (FsmNavigator::must_cut_power(m_current_state, nav_out.req_emergency)) {
@@ -238,42 +242,20 @@ bool FSM::apply_config_key(const std::string& key, float value) {
         update_controllers();
         return true;
     }
-    if (key == "MAX_POWER_PCT") {
-        m_max_power_pct = std::clamp(value, FsmNavigator::MIN_POWER_PCT, FsmNavigator::MAX_POWER_PCT);
-        m_ipc_handler.set_float("MAX_POWER_PCT", m_max_power_pct);
-        return true;
-    }
-    if (key == "STRAIGHT_CRUISE_SPEED") {
-        m_straight_cruise_speed = std::clamp(value, FsmNavigator::MIN_CRUISE_SPEED, FsmNavigator::MAX_CRUISE_SPEED);
-        m_ipc_handler.set_float("STRAIGHT_CRUISE_SPEED", m_straight_cruise_speed);
-        update_controllers();
-        return true;
-    }
-    if (key == "MIN_CURVE_SPEED") {
-        m_min_curve_speed = value;
-        m_ipc_handler.set_float("MIN_CURVE_SPEED", value);
+    if (key == "SPEED_MPS") {
+        if (!FsmNavigator::is_valid_speed(value)) return false;
+        m_speed_mps = value;
+        m_ipc_handler.set_float("SPEED_MPS", value);
         update_controllers();
         return true;
     }
     if (key == "MAX_ACCELERATION") {
-        m_max_acceleration = value;
-        m_ipc_handler.set_float("MAX_ACCELERATION", value);
-        update_controllers();
-        return true;
-    }
-    if (key == "CURVE_SAFETY_FACTOR") {
-        m_curve_safety_factor = std::clamp(value, 0.05f, 5.0f);
-        m_ipc_handler.set_float("CURVE_SAFETY_FACTOR", m_curve_safety_factor);
-        return true;
+        if (!FsmNavigator::is_valid_acceleration(value) || !m_ipc_handler.set_float(key, value)) return false;
+        return m_navigator.set_max_acceleration(value);
     }
     if (key == "OBSTACLE_STOP_DIST_CM") {
         m_obstacle_stop_dist_cm = std::max(value, 2.0f);
         m_ipc_handler.set_float("OBSTACLE_STOP_DIST_CM", m_obstacle_stop_dist_cm);
-        return true;
-    }
-    if (key == "REVERSE_SPEED") {
-        m_reverse_speed = std::clamp(value, 0.01f, 1.0f);
-        m_ipc_handler.set_float("REVERSE_SPEED", m_reverse_speed);
         return true;
     }
     if (key == "AVOID_SIDE") {
@@ -302,29 +284,29 @@ bool FSM::apply_config_key(const std::string& key, float value) {
 shared::fsm::FSMConfig FSM::get_current_config() const {
     shared::fsm::FSMConfig cfg{};
     cfg.hz = static_cast<float>(m_hz);
-    cfg.max_acceleration = m_max_acceleration;
-    cfg.straight_cruise_speed = m_straight_cruise_speed;
-    cfg.max_power_pct = m_max_power_pct;
-    cfg.min_curve_speed = m_min_curve_speed;
-    cfg.curve_safety_factor = m_curve_safety_factor;
+    cfg.max_acceleration = m_navigator.max_acceleration();
+    cfg.straight_cruise_speed = m_speed_mps;
+    cfg.max_power_pct = FsmNavigator::compute_motor_power(m_speed_mps);
+    cfg.min_curve_speed = 0.0f;
+    cfg.curve_safety_factor = 0.8f;
     cfg.line_kp = m_line_kp;
     cfg.line_kd = m_line_kd;
     cfg.obstacle_stop_dist_cm = m_obstacle_stop_dist_cm;
-    cfg.reverse_speed = m_reverse_speed;
+    cfg.reverse_speed = m_speed_mps;
     cfg.avoid_side = m_avoid_side;
 
     cfg.avoidance.reverse_dist_m = m_avoid.reverse_dist_m;
     cfg.avoidance.angle_1_deg = m_avoid.angle1_deg;
-    cfg.avoidance.time_1_s = m_avoid.time1_s;
-    cfg.avoidance.diag_time_s = m_avoid.diag_time_s;
-    cfg.avoidance.diag_speed = m_avoid.diag_speed;
+    cfg.avoidance.time_1_s = m_avoid.turn_away_dist_m / m_speed_mps;
+    cfg.avoidance.diag_time_s = m_avoid.diag_dist_m / m_speed_mps;
+    cfg.avoidance.diag_speed = m_speed_mps;
     cfg.avoidance.angle_2_deg = m_avoid.angle2_deg;
-    cfg.avoidance.time_2_s = m_avoid.time2_s;
-    cfg.avoidance.parallel_time_s = m_avoid.parallel_time_s;
+    cfg.avoidance.time_2_s = m_avoid.turn_opposite_dist_m / m_speed_mps;
+    cfg.avoidance.parallel_time_s = m_avoid.parallel_dist_m / m_speed_mps;
     cfg.avoidance.angle_3_deg = m_avoid.angle3_deg;
-    cfg.avoidance.time_3_s = m_avoid.time3_s;
-    cfg.avoidance.return_time_s = m_avoid.return_time_s;
-    cfg.avoidance.return_speed = m_avoid.return_speed;
+    cfg.avoidance.time_3_s = m_avoid.turn_to_line_dist_m / m_speed_mps;
+    cfg.avoidance.return_time_s = m_avoid.return_dist_m / m_speed_mps;
+    cfg.avoidance.return_speed = m_speed_mps;
 
     return cfg;
 }

@@ -39,9 +39,13 @@ float FsmIpcHandler::get_float(const std::string& key, float default_val) const 
     return m_config.get_float(key, default_val);
 }
 
-void FsmIpcHandler::set_float(const std::string& key, float val) {
+bool FsmIpcHandler::set_float(const std::string& key, float val) {
+    if (!shared::services::config::ServiceConfig::write_key_to_file(m_config.get_active_filepath(), key, val)) {
+        std::cerr << "[FSM] Configuration non enregistree : " << key << std::endl;
+        return false;
+    }
     m_config.set_value(key, val);
-    m_config.save_key(key, val);
+    return true;
 }
 
 } // namespace services

@@ -18,8 +18,9 @@ public:
               std::function<bool(uint32_t)> on_estop = nullptr);
     void process_pending_commands();
 
+    bool has_key(const std::string& key) const { return m_config.has_key(key); }
     float get_float(const std::string& key, float default_val) const;
-    void set_float(const std::string& key, float val);
+    bool set_float(const std::string& key, float val);
     const std::string& get_active_filepath() const { return m_config.get_active_filepath(); }
 
 private:

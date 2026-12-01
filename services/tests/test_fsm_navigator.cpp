@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 #include "FsmNavigator.hpp"
 
@@ -9,10 +10,16 @@ using services::FsmNavigator;
 
 static bool near(float a, float b, float eps = 1e-4f) { return std::fabs(a - b) < eps; }
 
+static float approach_limit(float distance) {
+    const float a = FsmNavigator::CUP_ACCEL_LIMIT;
+    const float reaction = a * 0.02f;
+    return std::sqrt(reaction * reaction + 2.0f * a * distance) - reaction;
+}
+
 int main() {
     FsmNavigator nav;
-    // kp, kd, croisiere (m/s), vitesse mini en courbe, acceleration max (m/s^2)
-    nav.init(0.75f, 0.2f, 0.45f, 0.22f, 0.735f);
+    // kp, kd et vitesse commune (m/s)
+    nav.init(0.75f, 0.2f, 0.45f);
 
     const float stop_cm = 20.0f;
     const float cruise = 0.45f;
@@ -21,15 +28,15 @@ int main() {
     assert(near(nav.limit_approach_speed(cruise, 100.0f, stop_cm), cruise));
     assert(near(nav.limit_approach_speed(cruise, 45.0f, stop_cm), cruise));
 
-    // Dans la zone de ralentissement : v <= sqrt(2 * a * d)
+    // Dans la zone de ralentissement : la vitesse tient compte du pas de reaction
     // (consigne 1,0 m/s : superieure a la limite, c'est donc la limite qui s'applique)
     const float v35 = nav.limit_approach_speed(1.0f, 35.0f, stop_cm);
-    assert(near(v35, std::sqrt(2.0f * 0.735f * 0.15f)));
+    assert(near(v35, approach_limit(0.15f)));
 
     // Plus on est pres, plus la vitesse autorisee diminue
     const float v25 = nav.limit_approach_speed(1.0f, 25.0f, stop_cm);
     assert(v25 < v35);
-    assert(near(v25, std::sqrt(2.0f * 0.735f * 0.05f)));
+    assert(near(v25, approach_limit(0.05f)));
 
     // A 25 cm, la croisiere (0,45 m/s) depasse la limite (~0,27 m/s) : elle est bien reduite
     assert(nav.limit_approach_speed(cruise, 25.0f, stop_cm) < cruise);
@@ -41,117 +48,92 @@ int main() {
     // Une consigne deja plus lente que la limite n'est jamais augmentee
     assert(near(nav.limit_approach_speed(0.05f, 35.0f, stop_cm), 0.05f));
 
-    // --- Evitement : manoeuvre en 12 etapes (angles, durees et vitesses reglables, cles AVOID_*) ---
+    // A vitesse egale, la rampe douce anticipe davantage l'arret.
+    {
+        constexpr float dt = 0.02f;
+        constexpr float speed = 0.32f;
+        FsmNavigator braking;
+        braking.init(0.58f, 0.035f, speed);
+        assert(near(braking.max_acceleration(), 0.735f));
+        for (int i = 0; i < 100; ++i) braking.compute_bounded_velocity(speed, dt);
+        assert(near(braking.get_current_speed(), speed));
+        const float nominal = braking.limit_approach_speed(speed, 31.0f, 20.0f);
+        assert(braking.set_max_acceleration(0.40f));
+        assert(near(braking.get_current_speed(), speed));
+        assert(nominal == speed);
+        assert(braking.limit_approach_speed(speed, 31.0f, 20.0f) < nominal);
+        assert(!braking.set_max_acceleration(0.736f));
+        assert(!braking.set_max_acceleration(std::numeric_limits<float>::quiet_NaN()));
+        assert(near(braking.max_acceleration(), 0.40f));
+        assert(near(braking.compute_bounded_velocity(0.0f, dt), speed - 0.40f * dt));
+        assert(braking.set_max_acceleration(FsmNavigator::MIN_ACCELERATION));
+        assert(braking.limit_approach_speed(speed, 46.0f, 20.0f) < speed);
+    }
+
+    // Le segment progresse sur la distance signee et la vitesse de chaque phase vient du meme reglage.
     {
         using services::AvoidanceSettings;
         using services::ObstacleAvoidance;
         using Result = ObstacleAvoidance::DeviationResult;
-        const float dark[5] = {0, 0, 0, 0, 0};           // aucun ruban : la derniere etape va jusqu'a sa duree maximale
-        const float dt = 0.02f;
+        constexpr float dt = 0.02f;
+        const float no_line[5] = {};
+        const float line[5] = {0, 0, 1, 0, 0};
+        const int steps[] = {1, 3, 5, 7, 8, 10, 12};
+        const float angles[] = {0, 45, 0, -45, 0, -45, 0};
+        const AvoidanceSettings cfg;
+        const float distances[] = {cfg.reverse_dist_m, cfg.turn_away_dist_m, cfg.diag_dist_m,
+                                   cfg.turn_opposite_dist_m, cfg.parallel_dist_m, cfg.turn_to_line_dist_m};
 
-        // Deroule la manoeuvre (cote droit) : releve, pour chaque etape de mouvement (1,3,5,7,8,10,12), le premier pas, le
-        // nombre de pas, le braquage et la vitesse commandes ; retourne le pas d'abandon (SearchLine)
-        struct StepLog { int first = -1; int count = 0; float steer = 0.0f; float vel = 0.0f; };
-        auto run = [&](const AvoidanceSettings& cfg, StepLog (&log)[13], float side) {
-            ObstacleAvoidance av;
-            av.set_settings(cfg);
-            av.reset(0.0f, 0.2f);
-            float steer = 0.0f, vel = 0.0f, v = 0.0f;
-            for (int k = 0; k < 3000; ++k) {
-                v += (vel * 0.9f - v) * (dt / 0.1f);                 // vitesse reelle : reponse du premier ordre (negative en recul)
-                const int step = av.get_step();                      // etape active pendant ce pas
-                const auto r = av.update(side, dt, dark, v, 0.2f, steer, vel);
-                StepLog& l = log[step];
-                if (l.first < 0) l.first = k;
-                l.count++;
-                l.steer = steer;
-                l.vel = vel;
-                if (r == Result::SearchLine) return k;
+        for (float speed : {0.16f, 0.24f}) {
+            ObstacleAvoidance avoid;
+            avoid.reset(0.0f);
+            float steer = 0.0f;
+            float target = 0.0f;
+            for (int seg = 0; seg < 6; ++seg) {
+                const float direction = seg == 0 ? -1.0f : 1.0f;
+                // Plus que la distance du segment, mais dans le mauvais sens.
+                for (int n = 0; n < 100; ++n) {
+                    assert(avoid.update(1.0f, dt, no_line, -direction * speed, speed, steer, target) == Result::Running);
+                    assert(avoid.get_step() == steps[seg]);
+                    const float expected_steer = seg == 1 ? 0.0f : angles[seg];
+                    assert(near(steer, expected_steer) && near(target, direction * speed));
+                }
+                int cycles = 0;
+                do {
+                    assert(avoid.update(1.0f, dt, no_line, direction * speed, speed, steer, target) == Result::Running);
+                    if (avoid.get_step() == steps[seg]) assert(near(steer, angles[seg]));
+                    ++cycles;
+                } while (avoid.get_step() == steps[seg] && cycles < 1000);
+                assert(avoid.get_step() == steps[seg + 1]);
+                const float distance = cycles * dt * speed;
+                assert(distance + 1e-5f >= distances[seg]);
+                assert(distance <= distances[seg] + dt * speed + 1e-5f);
             }
-            return -1;
-        };
+            assert(near(steer, 0.0f) && near(target, speed));
+            assert(avoid.update(1.0f, dt, line, speed, speed, steer, target) == Result::LineFound);
+            assert(near(target, 0.0f));
+            Result exhausted = Result::Running;
+            for (int n = 0; n < 300 && exhausted == Result::Running; ++n) {
+                exhausted = avoid.update(1.0f, dt, no_line, speed, speed, steer, target);
+            }
+            assert(exhausted == Result::SearchLine && near(target, 0.0f));
+        }
 
-        auto about = [](int value, int expected) { return value >= expected - 1 && value <= expected + 1; };   // +-1 pas (arrondi des flottants)
-        const AvoidanceSettings def;
-        StepLog base[13];
-        const int k_giveup = run(def, base, 1.0f);
-        assert(k_giveup > 0);
+        ObstacleAvoidance stalled;
+        stalled.reset(0.0f);
+        float steer = 0.0f;
+        float target = 0.0f;
+        Result result = Result::Running;
+        for (int n = 0; n < 2300 && result == Result::Running; ++n) {
+            result = stalled.update(-1.0f, dt, no_line, 0.0f, 0.16f, steer, target);
+        }
+        assert(stalled.get_step() == 1 && result == Result::SearchLine && near(target, 0.0f));
 
-        // Les 7 segments se suivent dans l'ordre des etapes, avec le braquage et la vitesse prevus (cote droit = +1)
-        const int order[7] = {1, 3, 5, 7, 8, 10, 12};
-        for (int i = 1; i < 7; ++i) assert(base[order[i]].first == base[order[i - 1]].first + base[order[i - 1]].count);
-        assert(near(base[1].steer, 0.0f) && base[1].vel < 0.0f);                       // etape 1 : recul, roues droites
-        assert(near(base[3].steer, 45.0f) && near(base[3].vel, 0.16f));                // etapes 2-3 : roues a 45 deg, cote choisi
-        assert(near(base[5].steer, 0.0f) && near(base[5].vel, def.diag_speed));        // etapes 4-5 : roues droites, diagonale
-        assert(near(base[7].steer, -45.0f));                                           // etapes 6-7 : l'autre cote
-        assert(near(base[8].steer, 0.0f));                                             // etape 8 : roues droites
-        assert(near(base[10].steer, -45.0f));                                          // etapes 9-10 : vers la ligne
-        assert(near(base[12].steer, 0.0f) && near(base[12].vel, def.return_speed));    // etapes 11-12 : roues droites
-        // Le cote gauche inverse les braquages
-        StepLog left[13];
-        run(def, left, -1.0f);
-        assert(near(left[3].steer, -45.0f) && near(left[7].steer, 45.0f) && near(left[10].steer, 45.0f));
-
-        // Duree d'une etape = nombre de pas x 20 ms ; changer une cle change seulement cette etape
-        auto steps_of = [&](const AvoidanceSettings& cfg, int step) {
-            StepLog l[13];
-            run(cfg, l, 1.0f);
-            return l[step].count;
-        };
-        const int n3 = steps_of(def, 3), n5 = steps_of(def, 5), n7 = steps_of(def, 7), n8 = steps_of(def, 8), n10 = steps_of(def, 10);
-        assert(n3 >= 54 && n3 <= 56 && n5 >= 54 && n5 <= 56 && n7 >= 34 && n7 <= 36 && n8 >= 49 && n8 <= 51 && n10 >= 34 && n10 <= 36);
-
-        AvoidanceSettings c = def;
-        c.time1_s = 1.60f;                         // etape 3 plus longue de 0,5 s = 25 pas, les autres ne bougent pas
-        assert(about(steps_of(c, 3) - n3, 25) && steps_of(c, 5) == n5 && steps_of(c, 7) == n7);
-        c = def; c.diag_time_s = 2.10f;            // etape 5 : +1,0 s = 50 pas
-        assert(about(steps_of(c, 5) - n5, 50) && steps_of(c, 3) == n3);
-        c = def; c.time2_s = 0.90f;                // etape 7 : +0,2 s = 10 pas
-        assert(about(steps_of(c, 7) - n7, 10) && steps_of(c, 10) == n10);
-        c = def; c.parallel_time_s = 1.80f;        // etape 8 : +0,8 s = 40 pas
-        assert(about(steps_of(c, 8) - n8, 40));
-        c = def; c.time3_s = 0.50f;                // etape 10 : -0,2 s = -10 pas
-        assert(about(n10 - steps_of(c, 10), 10));
-        c = def; c.return_time_s = 2.0f;           // etape 12 : abandon 1,5 s plus tot = 75 pas
-        StepLog tmp[13];
-        assert(about(k_giveup - run(c, tmp, 1.0f), 75));
-
-        // Angles : chaque virage a le sien
-        c = def; c.angle1_deg = 30.0f; c.angle2_deg = 20.0f; c.angle3_deg = 40.0f;
-        StepLog ang[13];
-        run(c, ang, 1.0f);
-        assert(near(ang[3].steer, 30.0f) && near(ang[7].steer, -20.0f) && near(ang[10].steer, -40.0f));
-
-        // Vitesses : etape 5 et etape 12
-        c = def; c.diag_speed = 0.22f; c.return_speed = 0.20f;
-        StepLog spd[13];
-        run(c, spd, 1.0f);
-        assert(near(spd[5].vel, 0.22f) && near(spd[12].vel, 0.20f) && near(spd[8].vel, 0.16f));
-
-        // Recul : la distance est mesuree (vitesse x duree) ; plus loin = plus de pas
-        c = def; c.reverse_dist_m = 0.40f;
-        assert(steps_of(c, 1) > steps_of(def, 1) + 40);
-
-        // Hors bornes : ramene dans l'intervalle (via set_settings). Les bornes sont larges : seulement des valeurs absurdes
-        // (duree ou vitesse nulle) ou impossibles (roues a plus de 45 deg) sont corrigees.
-        c = def; c.angle1_deg = 99.0f; c.time1_s = 0.0f; c.return_speed = 9.0f; c.reverse_dist_m = 0.0f;
-        ObstacleAvoidance bounded;
-        bounded.set_settings(c);
-        assert(near(bounded.settings().angle1_deg, 45.0f) && near(bounded.settings().time1_s, 0.05f));
-        assert(near(bounded.settings().return_speed, 0.60f) && near(bounded.settings().reverse_dist_m, 0.02f));
-
-        // La structure de reglages : 12 cles distinctes, set() borne et refuse les cles inconnues
-        AvoidanceSettings st;
-        assert(AvoidanceSettings::fields().size() == 12);
-        assert(st.set("AVOID_PARALLEL_TIME_S", 99.0f) && near(st.parallel_time_s, 30.0f));
-        assert(st.set("AVOID_ANGLE_2_DEG", -5.0f) && near(st.get("AVOID_ANGLE_2_DEG"), 0.0f));
-        assert(!st.set("AVOID_INCONNUE", 1.0f));
-        // Les anciennes bornes ne bloquent plus : 3,1 s, 10 deg ou 0,40 m/s sont acceptes tels quels
-        assert(st.set("AVOID_TIME_1_S", 3.1f) && near(st.time1_s, 3.1f));
-        assert(st.set("AVOID_ANGLE_1_DEG", 10.0f) && near(st.angle1_deg, 10.0f));
-        assert(st.set("AVOID_DIAG_SPEED", 0.40f) && near(st.diag_speed, 0.40f));
-        assert(st.set("AVOID_REVERSE_DIST_M", 0.80f) && near(st.reverse_dist_m, 0.80f));
-        assert(near(def.parallel_time_s, 1.0f));      // etape 8 : valeur par defaut plus longue que les autres lignes droites
+        AvoidanceSettings tunable;
+        assert(tunable.set("AVOID_PARALLEL_DIST_M", 0.25f));
+        assert(near(tunable.parallel_dist_m, 0.25f));
+        assert(!tunable.set("AVOID_DIAG_SPEED", 0.30f));
+        assert(!tunable.set("AVOID_RETURN_SPEED", 0.30f));
     }
 
     // --- Arret : coupure brutale seulement en urgence ; a l'arrivee (Stopped) la puissance descend progressivement ---
@@ -166,15 +148,15 @@ int main() {
 
         // Du plein regime a l'arret : la puissance ne baisse jamais de plus de ~2,3 points par cycle de 20 ms
         FsmNavigator stopper;
-        stopper.init(0.58f, 0.035f, 0.32f, 0.20f, 0.735f);
+        stopper.init(0.58f, 0.035f, 0.32f);
         float v = 0.0f;
         for (int i = 0; i < 100; ++i) v = stopper.compute_bounded_velocity(0.32f, 0.02f);    // monte a la croisiere
-        assert(near(stopper.compute_motor_power(v, 0.32f), 50.0f));
+        assert(near(stopper.compute_motor_power(v), 50.0f));
         float prev_power = 50.0f;
         int steps_to_stop = 0;
         for (int i = 0; i < 200; ++i) {
             v = stopper.compute_bounded_velocity(0.0f, 0.02f);                               // consigne nulle : arrivee
-            const float power = stopper.compute_motor_power(v, 0.32f);
+            const float power = stopper.compute_motor_power(v);
             assert(prev_power - power <= 2.4f);                                              // jamais de chute brutale
             prev_power = power;
             if (power <= 0.0f && steps_to_stop == 0) steps_to_stop = i + 1;
@@ -183,19 +165,38 @@ int main() {
         assert(near(prev_power, 0.0f));
     }
 
-    // --- Puissance moteur : vitesse / croisiere x puissance a la croisiere (MAX_POWER_PCT) ---
+    // Calibration PWM fixe, vitesse valide et inversion par zero.
     {
-        assert(near(nav.compute_motor_power(0.32f, 0.32f), 50.0f));            // defaut : 50 % a la croisiere
-        assert(near(nav.compute_motor_power(0.16f, 0.32f), 25.0f));            // la manoeuvre d'evitement : 25 %
-        assert(near(nav.compute_motor_power(0.32f, 0.32f, 60.0f), 60.0f));     // MAX_POWER_PCT = 60
-        assert(near(nav.compute_motor_power(0.16f, 0.32f, 60.0f), 30.0f));
-        assert(near(nav.compute_motor_power(-0.16f, 0.32f, 60.0f), -30.0f));   // marche arriere
-        assert(near(nav.compute_motor_power(0.64f, 0.32f, 75.0f), 100.0f));    // jamais plus de 100 %
-        assert(near(nav.compute_motor_power(0.30f, 0.0f), 0.0f));              // croisiere nulle : pas de mouvement
-        assert(FsmNavigator::MIN_POWER_PCT < FsmNavigator::REFERENCE_POWER_PCT);
-        assert(FsmNavigator::REFERENCE_POWER_PCT < FsmNavigator::MAX_POWER_PCT);
-        assert(FsmNavigator::MIN_CRUISE_SPEED > 0.0f);
-        assert(near(FsmNavigator::MAX_POWER_PCT, 100.0f));                     // plus de plafond a 75 %
+        using shared::fsm::MachineStates;
+        const float line[5] = {0, 0, 1, 0, 0};
+        const float no_line[5] = {};
+        assert(near(FsmNavigator::compute_motor_power(0.32f), 50.0f));
+        assert(near(FsmNavigator::compute_motor_power(0.16f), 25.0f));
+        assert(near(FsmNavigator::compute_motor_power(-0.16f), -25.0f));
+        assert(near(FsmNavigator::compute_motor_power(1.0f), 100.0f));
+        assert(FsmNavigator::is_valid_speed(0.16f));
+        assert(!FsmNavigator::is_valid_speed(0.0f));
+        assert(!FsmNavigator::is_valid_speed(0.50f));
+        assert(!FsmNavigator::is_valid_speed(std::numeric_limits<float>::infinity()));
+        assert(!FsmNavigator::is_valid_speed(std::numeric_limits<float>::quiet_NaN()));
+
+        for (float speed : {0.16f, 0.24f}) {
+            FsmNavigator navigator;
+            navigator.init(0.58f, 0.035f, speed);
+            assert(navigator.set_max_acceleration(0.40f));
+            auto follow = navigator.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, line, false, 1.0f, 20.0f);
+            assert(near(follow.desired_velocity, speed));
+            auto reverse = navigator.step(MachineStates::RightDeviation, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f);
+            assert(near(reverse.desired_velocity, -speed));
+            for (int tick = 0; tick < 40; ++tick) navigator.compute_bounded_velocity(speed, 0.02f);
+            assert(near(navigator.compute_motor_power(navigator.get_current_speed()), speed / 0.32f * 50.0f));
+            bool reached_zero = false;
+            for (int tick = 0; tick < 70; ++tick) {
+                const float velocity = navigator.compute_bounded_velocity(-speed, 0.02f);
+                if (velocity == 0.0f) reached_zero = true;
+                if (velocity < 0.0f) assert(reached_zero);
+            }
+        }
     }
 
     // --- Approche d'un obstacle : distance de ralentissement, marge avant l'evitement, attente apres l'arret ---
@@ -215,33 +216,33 @@ int main() {
         assert(t.set("OBSTACLE_AVOID_MARGIN_CM", 5000.0f) && near(t.avoid_margin_cm, 100.0f));
         assert(!t.set("OBSTACLE_INCONNUE", 1.0f));
 
-        // Distance de ralentissement : a 70 cm, rien par defaut ; avec 80 cm, la vitesse est plafonnee (v = sqrt(2 a d))
+        // Distance de ralentissement : a 70 cm, rien par defaut ; avec 80 cm, la vitesse est plafonnee (avec une periode de reaction)
         FsmNavigator n;
-        n.init(0.75f, 0.2f, 0.45f, 0.22f, 0.735f);
+        n.init(0.75f, 0.2f, 0.45f);
         assert(near(n.limit_approach_speed(1.0f, 70.0f, 20.0f), 1.0f));
         ObstacleTuning far_slowdown;
         far_slowdown.slowdown_dist_cm = 80.0f;
         n.set_obstacle_tuning(far_slowdown);
-        assert(near(n.limit_approach_speed(1.0f, 70.0f, 20.0f), std::sqrt(2.0f * 0.735f * 0.50f)));
+        assert(near(n.limit_approach_speed(1.0f, 70.0f, 20.0f), approach_limit(0.50f)));
 
         // Apres l'arret (Stopped), l'obstacle a 28 cm : avec la marge par defaut (+5 = 25 cm) on reprend la ligne ;
         // avec une marge de 10 cm (30 cm) on evite, apres l'attente choisie (0,5 s = 25 pas de 20 ms)
         const float dark[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
         auto first_change = [&](FsmNavigator& nav, MachineStates& next) {
             for (int i = 1; i <= 100; ++i) {
-                auto out = nav.step(MachineStates::Stopped, 0.02f, 28.0f, dark, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                auto out = nav.step(MachineStates::Stopped, 0.02f, 28.0f, dark, false, 1.0f, 20.0f);
                 if (out.state_changed) { next = out.next_state; return i; }
             }
             return -1;
         };
         MachineStates next = MachineStates::Init;
         FsmNavigator keep_line;
-        keep_line.init(0.75f, 0.2f, 0.45f, 0.22f, 0.735f);
+        keep_line.init(0.75f, 0.2f, 0.45f);
         int steps = first_change(keep_line, next);
         assert(next == MachineStates::LineFollowingForward && steps >= 9 && steps <= 11);       // 0,2 s
 
         FsmNavigator avoid;
-        avoid.init(0.75f, 0.2f, 0.45f, 0.22f, 0.735f);
+        avoid.init(0.75f, 0.2f, 0.45f);
         ObstacleTuning tuned;
         tuned.avoid_margin_cm = 10.0f;
         tuned.stop_wait_s = 0.5f;
@@ -334,23 +335,23 @@ int main() {
         //    doux sur imperfections (anti-wiggle), plafond a 25 deg, et escalade jusqu'a +-25 deg en perte de ligne
         {
             FsmNavigator nav;
-            nav.init(0.58f, 0.035f, 0.32f, 0.20f, 0.735f);
+            nav.init(0.58f, 0.035f, 0.32f);
 
             // Centre parfait -> ~0 deg
             const float dark_center[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
-            auto out_c = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_center, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            auto out_c = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_center, false, 1.0f, 20.0f);
             assert(near(out_c.desired_steering, 0.0f, 0.1f));
 
             // Petite imperfection au centre (Int3=0.85, Int4=0.15) -> correction tres douce (< 1.5 deg)
             const float dark_imperfect[5] = {0.0f, 0.0f, 0.85f, 0.15f, 0.0f};
-            auto out_imp = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_imperfect, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            auto out_imp = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_imperfect, false, 1.0f, 20.0f);
             assert(out_imp.desired_steering > 0.0f && out_imp.desired_steering < 1.5f);
 
             // Basculement vers Int5 sur quelques cycles : plafond strict a 25 deg (sans depasser 25 deg)
             const float dark_extreme[5] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
             float steer_ext = 0.0f;
             for (int k = 0; k < 10; ++k) {
-                auto out_ext = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_extreme, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                auto out_ext = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_extreme, false, 1.0f, 20.0f);
                 assert(out_ext.desired_steering <= 25.0f + 1e-3f);
                 steer_ext = out_ext.desired_steering;
             }
@@ -359,13 +360,13 @@ int main() {
             // Perte de ligne apres deviation a droite -> escalade progressive depassant 15 deg jusqu'a +25 deg
             nav.reset_controllers();
             const float dark_right[5] = {0.0f, 0.0f, 0.4f, 0.7f, 0.0f};
-            nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_right, false, 1.0f, 20.0f, 0.12f, 0.8f);
+            nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_right, false, 1.0f, 20.0f);
 
             const float no_line[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             float prev_lost_steer = 0.0f;
             for (int k = 0; k < 25; ++k) {
-                auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f, 0.12f, 0.8f);
-                assert(near(out_lost.desired_velocity, 0.20f));
+                auto out_lost = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, no_line, false, 1.0f, 20.0f);
+                assert(out_lost.desired_velocity > 0.0f && out_lost.desired_velocity <= 0.32f);
                 assert(out_lost.desired_steering >= prev_lost_steer); // Escalade monotone croissante !
                 assert(out_lost.desired_steering <= 25.0f + 1e-3f);
                 prev_lost_steer = out_lost.desired_steering;
@@ -377,7 +378,7 @@ int main() {
             const float dark_left[5] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f};
             float steer_reacq = 0.0f;
             for (int k = 0; k < 5; ++k) {
-                auto out_reacq = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_left, false, 1.0f, 20.0f, 0.12f, 0.8f);
+                auto out_reacq = nav.step(MachineStates::LineFollowingForward, 0.02f, 100.0f, dark_left, false, 1.0f, 20.0f);
                 steer_reacq = out_reacq.desired_steering;
             }
             assert(steer_reacq < -3.0f && steer_reacq >= -25.0f);

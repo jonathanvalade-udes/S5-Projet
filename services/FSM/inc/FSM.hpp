@@ -32,17 +32,12 @@ private:
     shared::fsm::MachineStates m_current_state{shared::fsm::MachineStates::Init};
 
     // Kinematic & control parameters
-    float m_straight_cruise_speed{picar::constants::DEFAULT_STRAIGHT_CRUISE_SPEED};
-    float m_min_curve_speed{picar::constants::DEFAULT_MIN_CURVE_SPEED};
-    float m_curve_safety_factor{picar::constants::DEFAULT_CURVE_SAFETY_FACTOR};
-    float m_max_acceleration{picar::constants::DEFAULT_MAX_ACCELERATION};
+    float m_speed_mps{FsmNavigator::DEFAULT_SPEED_MPS};
     float m_line_kp{picar::constants::DEFAULT_LINE_KP};
     float m_line_kd{picar::constants::DEFAULT_LINE_KD};
     float m_obstacle_stop_dist_cm{picar::constants::DEFAULT_OBSTACLE_STOP_DIST_CM};
-    float m_reverse_speed{picar::constants::DEFAULT_REVERSE_SPEED};
     float m_avoid_side{1.0f};
-    float m_max_power_pct{FsmNavigator::REFERENCE_POWER_PCT};   // puissance moteur (%) quand la vitesse atteint la croisiere
-    AvoidanceSettings m_avoid;   // reglages de l'evitement d'obstacle : angles, durees et vitesses des 12 etapes (cles AVOID_*)
+    AvoidanceSettings m_avoid;   // reglages de l'evitement d'obstacle : angles et distances des 12 etapes (cles AVOID_*)
     ObstacleTuning m_obstacle_tuning;   // approche d'un obstacle : distance de ralentissement, marge, attente (cles OBSTACLE_*)
 
     FsmNavigator m_navigator;

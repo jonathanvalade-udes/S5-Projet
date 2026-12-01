@@ -6,8 +6,8 @@
 namespace services {
 
 /// Manoeuvre de contournement d'un obstacle, sans capteur de position : une suite de 7 segments, qui couvre les 12 etapes
-/// decrites dans AvoidanceSettings.hpp. Chaque segment fixe l'angle des roues et la vitesse, et dure un temps reglable
-/// (le premier dure une distance, le dernier jusqu'a ce que la ligne soit retrouvee).
+/// decrites dans AvoidanceSettings.hpp. Chaque segment fixe un angle et une distance.
+/// Le dernier cherche la ligne dans la distance restante.
 ///
 ///   segment 1  etape 1        reculer
 ///   segment 2  etapes 2-3     roues braquees (cote choisi), avancer
@@ -22,7 +22,7 @@ class ObstacleAvoidance {
 public:
     enum class DeviationResult { Running, LineFound, SearchLine };
 
-    /// Reglages (angles, durees, vitesses). Valeurs bornees. A appeler avant reset() ou a chaud.
+    /// Reglages (angles et distances). Valeurs bornees. A appeler avant reset() ou a chaud.
     void set_settings(const AvoidanceSettings& settings) {
         m_cfg = settings;
         m_cfg.clamp_all();
@@ -30,13 +30,12 @@ public:
     const AvoidanceSettings& settings() const { return m_cfg; }
 
     /// Demarre une manoeuvre. trim_deg = biais de braquage appris (roues mal alignees).
-    /// obstacle_dist (m) n'est plus utilise : la manoeuvre est reglee par des durees fixes.
-    void reset(float trim_deg, float obstacle_dist);
+    void reset(float trim_deg);
 
     /// Un pas de manoeuvre. side = +1 (droite) / -1 (gauche), darkness = 5 capteurs de ligne (0..1),
-    /// current_speed = vitesse reelle (m/s). Ecrit le braquage (deg) et la vitesse (m/s) a commander.
+    /// current_speed = vitesse estimee (m/s). Ecrit le braquage (deg) et la vitesse (m/s) a commander.
     DeviationResult update(float side, float dt, const float darkness[5],
-                           float current_speed, float min_curve_speed,
+                           float current_speed, float speed_mps,
                            float& steering_deg, float& velocity);
 
     void set_ignore_finish(float duration_s) { m_ignore_finish_s = duration_s; }
@@ -49,19 +48,14 @@ public:
 private:
     enum Segment { Reverse = 0, TurnAway, Diagonal, TurnOpposite, Parallel, TurnToLine, FindLine, SegmentCount };
 
-    struct Command { float steering_deg; float velocity; };
-
-    Command command_for(Segment seg, float side) const;   // angle des roues et vitesse du segment
-    float duration_of(Segment seg) const;                 // duree (s) du segment ; ignoree pour Reverse (distance) et FindLine (maximum)
-    bool segment_done() const;
-    float total_timeout_s() const;                        // securite : au moins la somme des durees reglees
+    float steering_for(float side) const;
+    float distance_for_segment() const;
     static bool line_seen(const float darkness[5]);
     void next_segment();
 
     AvoidanceSettings m_cfg;
 
     Segment m_segment{Reverse};
-    float m_segment_time{0.0f};       // temps ecoule dans le segment courant (s)
     float m_segment_distance{0.0f};   // distance parcourue dans le segment courant (m)
     float m_total_time{0.0f};
     float m_trim_deg{0.0f};

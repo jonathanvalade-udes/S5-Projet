@@ -81,9 +81,9 @@ Le panneau est **généré** à partir d'un seul catalogue, `PARAMS`, au début 
 | --- | --- |
 | **Défaut** | Valeur de `fsm.conf` |
 | **Conseillé** | Plage qui marche en pratique. Un avertissement orange, jamais un blocage : on peut saisir n'importe quelle valeur |
-| **Limite du robot** | Seule vraie limite : le logiciel du robot ramène la valeur dans cet intervalle (message rouge sous le champ) |
+| **Limite du robot** | Selon le réglage, le robot borne la valeur ou refuse la demande. Le dashboard bloque les valeurs hors plage pour `SPEED_MPS` |
 | **Actuel (robot)** | Valeur renvoyée par le robot dans la télémétrie. Après « Appliquer », l'étiquette indique *Confirmé par le robot*, ou *Le robot a gardé X au lieu de Y* après 4 s |
-| *Pas de retour du robot* | Réglage que la télémétrie ne renvoie pas (`OBSTACLE_SLOWDOWN_DIST_CM`, `OBSTACLE_AVOID_MARGIN_CM`, `OBSTACLE_STOP_WAIT_S`) : l'envoi n'est pas confirmé, voir la console du FSM |
+| *Pas de retour du robot* | Réglage que la télémétrie ne renvoie pas (par exemple la distance de ralentissement et les distances intermédiaires d’évitement) : l'envoi n'est pas confirmé, voir la console du FSM |
 
 Ajouter un réglage : une entrée dans `PARAMS` (champs expliqués dans l'en-tête de la section). Le service concerné doit accepter la clé.
 
@@ -95,17 +95,6 @@ node tools/telemetryClient/tests/test_params_catalogue.js
 
 Le test vérifie, pour chaque réglage : la clé existe dans le code du service ; la valeur « actuelle » existe dans le JSON de `ProtocolHandler.cpp` ; le défaut est celui de `fsm.conf` ; les limites affichées sont celles du code C++ ; et tout réglage accepté par le FSM est présent dans l'interface.
 
-### Limites actuelles du robot (FSM)
+### Vitesse et accélération
 
-Elles ont été élargies : seules des valeurs absurdes sont refusées.
-
-| Réglage | Limite |
-| --- | --- |
-| `AVOID_*` durées | 0,05 à 30 s (recherche de ligne : 0,5 à 60 s) |
-| `AVOID_*` angles | 0 à 45° (limite du servo) |
-| `AVOID_*` vitesses | 0,05 à 0,60 m/s |
-| `AVOID_REVERSE_DIST_M` | 0,02 à 3 m |
-| `MAX_POWER_PCT` | 5 à 100 % |
-| `STRAIGHT_CRUISE_SPEED` | 0,05 à 2 m/s |
-| `CURVE_SAFETY_FACTOR` | 0,05 à 5 |
-| `OBSTACLE_STOP_DIST_CM` | au moins 2 cm |
+`SPEED_MPS` est la seule consigne de vitesse modifiable, de 0,05 à 0,32 m/s. `MAX_ACCELERATION` règle la rampe de 0,05 à 0,735 m/s². Le formulaire envoie la demande à la FSM via le client TCP. La valeur affichée vient de la télémétrie FSM. Le panneau indique une erreur d’envoi ou une demande non confirmée si le robot ne renvoie pas la valeur attendue. Le panneau d’évitement expose les angles et les distances de la manœuvre.
