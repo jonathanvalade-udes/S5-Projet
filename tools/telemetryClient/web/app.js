@@ -702,6 +702,9 @@ const PARAMS = [
     { service: 'FSM', key: 'MAX_ACCELERATION', group: 'speed', title: 'Limite d’accélération', unit: 'm/s²', def: 0.735, step: 0.005, decimals: 3,
       desc: "Une valeur plus basse adoucit les départs et les freinages. La FSM adapte aussi l’approche d’un obstacle.",
       hard: [0.05, 0.735], rejectOutsideHard: true, live: 'fsm.config.max_acceleration' },
+    { service: 'FSM', key: 'FINISH_STOP_DIST_M', group: 'speed', title: 'Distance de freinage au T final', unit: 'm', def: 0.2, step: 0.01, decimals: 2,
+      desc: "Distance sur laquelle le robot freine après avoir vu le T d’arrivée. Décélération = vitesse² / (2 × distance), plafonnée par la limite d’accélération : 0,20 m à 0,32 m/s donne environ 0,26 m/s². Plus long = arrêt plus doux pour la bille. 0,03 m = arrêt sec. S’applique à la prochaine arrivée.",
+      hard: [0.03, 0.6], rejectOutsideHard: true },
 
     // ---- Suivi de ligne ----
     { service: 'FSM', key: 'LINE_KP', group: 'line', title: 'Réactivité de la direction (gain P)', unit: '', def: 0.58, step: 0.01, decimals: 2,

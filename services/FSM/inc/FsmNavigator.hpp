@@ -49,6 +49,13 @@ public:
     float max_acceleration() const { return m_max_acceleration; }
     static bool is_valid_acceleration(float value);
 
+    /// Distance de freinage visee apres la detection du T final (m). Prise en compte a la prochaine arrivee.
+    bool set_finish_stop_dist(float value);
+    float finish_stop_dist() const { return m_finish_stop_dist_m; }
+    static bool is_valid_finish_stop_dist(float value);
+    /// Deceleration appliquee depuis la detection du T (0 hors arrivee).
+    float finish_deceleration() const { return m_finish_decel; }
+
     /// Vrai si la puissance moteur doit etre coupee d'un coup : urgence demandee, Failure ou Abort. L'etat Stopped n'en fait PAS
     /// partie : a l'arrivee (ou en pause) le profil de vitesse freine progressivement (acceleration maximale), ce qui evite de
     /// faire tomber la bille. Une coupure brusque a pleine vitesse la ferait tomber.
@@ -59,6 +66,10 @@ public:
     // Limite g * profondeur / rayon, arrondie vers le bas.
     static constexpr float CUP_ACCEL_LIMIT = 0.735f;
     static constexpr float MIN_ACCELERATION = 0.05f;
+    static constexpr float DEFAULT_FINISH_STOP_DIST_M = 0.20f;
+    static constexpr float MIN_FINISH_STOP_DIST_M = 0.03f;
+    static constexpr float MAX_FINISH_STOP_DIST_M = 0.60f;
+    static constexpr float FINISH_REARM_DELAY_S = 0.5f;
 
     static constexpr float LINE_NOISE_FLOOR = 0.05f;
     static constexpr float LINE_DARKNESS_GAMMA = 1.0f;
@@ -81,6 +92,8 @@ private:
     float limit_curve_speed(float target, float steering_deg) const;
 
     float longitudinal_limit(float speed, float steering_deg) const;
+    void start_finish_braking(float speed);
+    void clear_finish();
 
     float m_speed_mps{DEFAULT_SPEED_MPS};
     float m_max_acceleration{CUP_ACCEL_LIMIT};
@@ -88,6 +101,8 @@ private:
     float m_state_timer{0.0f};
     float m_state_distance{0.0f};
     bool m_course_finished{false};
+    float m_finish_stop_dist_m{DEFAULT_FINISH_STOP_DIST_M};
+    float m_finish_decel{0.0f};
 };
 
 } // namespace services

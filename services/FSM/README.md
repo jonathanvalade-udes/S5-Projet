@@ -95,3 +95,13 @@ zéro. Le braquage du recul reste appliqué jusqu’au départ en avant. Une
 modification à chaud est sauvegardée et prend effet au prochain
 contournement. La pause avant la décision d’éviter se règle séparément
 avec `OBSTACLE_STOP_WAIT_S`.
+
+`FINISH_STOP_DIST_M` règle la distance de freinage après la détection du
+T final, de 0,03 à 0,60 m (0,20 m par défaut). À la détection, la FSM fixe
+une décélération constante `v² / (2 × distance)`, bornée entre 0,05 m/s² et
+`MAX_ACCELERATION`, et la garde jusqu’à l’arrêt. Avec 0,03 m, l’arrêt
+redevient aussi sec qu’avant. La distance est estimée à partir de la
+vitesse commandée, faute d’encodeur : à mesurer à la règle sur le robot.
+La FSM reste en `Stopped` jusqu’à l’arrêt complet, puis repasse en `Armed`
+0,5 s plus tard. Le sonar n’est pas pris en compte pendant ce freinage.
+Une modification à chaud est sauvegardée et vaut pour la prochaine arrivée.

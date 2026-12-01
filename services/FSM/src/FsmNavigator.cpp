@@ -60,7 +60,29 @@ void FsmNavigator::reset_controllers() {
     m_last_steer_degrees = 0.0f;
     m_state_timer = 0.0f;
     m_state_distance = 0.0f;
+    clear_finish();
+}
+
+void FsmNavigator::start_finish_braking(float speed) {
+    // a = v² / (2d) : deceleration constante qui arrete le robot apres m_finish_stop_dist_m (vitesse estimee, sans encodeur).
+    const float wanted = speed * speed / (2.0f * m_finish_stop_dist_m);
+    m_finish_decel = std::clamp(wanted, MIN_ACCELERATION, m_max_acceleration);
+    m_course_finished = true;
+}
+
+void FsmNavigator::clear_finish() {
     m_course_finished = false;
+    m_finish_decel = 0.0f;
+}
+
+bool FsmNavigator::is_valid_finish_stop_dist(float value) {
+    return std::isfinite(value) && value >= MIN_FINISH_STOP_DIST_M && value <= MAX_FINISH_STOP_DIST_M;
+}
+
+bool FsmNavigator::set_finish_stop_dist(float value) {
+    if (!is_valid_finish_stop_dist(value)) return false;
+    m_finish_stop_dist_m = value;
+    return true;
 }
 
 float FsmNavigator::get_current_speed() const {
@@ -72,6 +94,11 @@ float FsmNavigator::compute_bounded_velocity(float desired_v, float dt, float st
     // Amener la rampe a zero avant une inversion, meme si le pas permet de le franchir.
     if (current * desired_v < 0.0f) desired_v = 0.0f;
 
+    if (m_finish_decel > 0.0f) {
+        // Freinage d'arrivee au T : deceleration fixee a la detection, jusqu'a l'arret.
+        m_motion_profiler->set_max_accel(m_finish_decel);
+        return m_motion_profiler->update(desired_v, dt);
+    }
     const float peak_speed = std::max(std::abs(current), std::abs(desired_v));
     m_motion_profiler->set_max_accel(longitudinal_limit(peak_speed, steering_deg));
     return m_motion_profiler->update(desired_v, dt);
@@ -146,6 +173,11 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
         m_state_distance = 0.0f;
     };
 
+    if (current_state == shared::fsm::MachineStates::Abort ||
+        current_state == shared::fsm::MachineStates::Failure) {
+        clear_finish();
+    }
+
     switch (current_state) {
         case shared::fsm::MachineStates::Init:
             m_state_timer += dt;
@@ -182,7 +214,7 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             }
 
             if (track_res.is_finished && !m_obstacle_avoidance.is_finish_ignored()) {
-                m_course_finished = true;
+                start_finish_braking(curr_v);
                 set_transition(shared::fsm::MachineStates::Stopped);
                 break;
             }
@@ -211,14 +243,16 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             break;
 
         case shared::fsm::MachineStates::Stopped:
-            m_state_timer += dt;
             if (m_course_finished) {
-                if (m_state_timer >= 0.5f) {
-                    m_course_finished = false;
+                // Le delai de rearmement ne compte qu'une fois le robot arrete.
+                m_state_timer = (curr_v == 0.0f) ? m_state_timer + dt : 0.0f;
+                if (m_state_timer >= FINISH_REARM_DELAY_S) {
+                    clear_finish();
                     set_transition(shared::fsm::MachineStates::Armed);
                 }
                 break;
             }
+            m_state_timer += dt;
             if (m_state_timer >= m_tuning.stop_wait_s) {
                 const float obstacle_check_dist = obstacle_stop_dist_cm + m_tuning.avoid_margin_cm;
                 if (current_dist_cm <= obstacle_check_dist) {

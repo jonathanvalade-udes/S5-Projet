@@ -1,4 +1,5 @@
 // Tests du ralentissement a l'approche d'un obstacle (FsmNavigator::limit_approach_speed).
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -455,6 +456,129 @@ int main() {
                 steer_reacq = out_reacq.desired_steering;
             }
             assert(steer_reacq < -3.0f && steer_reacq >= -25.0f);
+        }
+    }
+
+    // --- Freinage reglable a l'arrivee sur le T final (FINISH_STOP_DIST_M) ---
+    {
+        using shared::fsm::MachineStates;
+        constexpr float dt = 0.02f;
+        const float t_bar[5] = {1, 1, 1, 1, 1};
+
+        // Validation de la distance
+        assert(FsmNavigator::is_valid_finish_stop_dist(0.03f));
+        assert(FsmNavigator::is_valid_finish_stop_dist(0.60f));
+        assert(!FsmNavigator::is_valid_finish_stop_dist(0.029f));
+        assert(!FsmNavigator::is_valid_finish_stop_dist(0.61f));
+        assert(!FsmNavigator::is_valid_finish_stop_dist(-0.2f));
+        assert(!FsmNavigator::is_valid_finish_stop_dist(std::numeric_limits<float>::quiet_NaN()));
+        assert(!FsmNavigator::is_valid_finish_stop_dist(std::numeric_limits<float>::infinity()));
+        {
+            FsmNavigator n;
+            assert(near(n.finish_stop_dist(), FsmNavigator::DEFAULT_FINISH_STOP_DIST_M));
+            assert(!n.set_finish_stop_dist(0.9f) && near(n.finish_stop_dist(), 0.20f));
+            assert(n.set_finish_stop_dist(0.35f) && near(n.finish_stop_dist(), 0.35f));
+        }
+
+        // Rouler a speed, voir le T, puis freiner jusqu'a l'arret. Retourne la distance estimee parcourue.
+        struct Arrival { float decel; float distance; float rearm_after_stop_s; };
+        auto run_arrival = [&](float speed, float accel, float stop_dist) {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_max_acceleration(accel));
+            assert(n.set_finish_stop_dist(stop_dist));
+            for (int i = 0; i < 200; ++i) n.compute_bounded_velocity(speed, dt);
+            assert(near(n.get_current_speed(), speed));
+
+            auto seen = n.step(MachineStates::LineFollowingForward, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            assert(seen.state_changed && seen.next_state == MachineStates::Stopped);
+            Arrival res{n.finish_deceleration(), 0.0f, 0.0f};
+            float v = n.compute_bounded_velocity(seen.desired_velocity, dt, seen.desired_steering);
+            res.distance += v * dt;
+
+            bool stopped = false;
+            for (int i = 0; i < 2000; ++i) {
+                auto out = n.step(MachineStates::Stopped, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+                if (out.state_changed) {
+                    assert(out.next_state == MachineStates::Armed);
+                    assert(stopped);                       // jamais rearme en roulant
+                    assert(near(n.finish_deceleration(), 0.0f));
+                    return res;
+                }
+                assert(out.desired_velocity == 0.0f && out.desired_steering == 0.0f);
+                v = n.compute_bounded_velocity(out.desired_velocity, dt, out.desired_steering);
+                assert(v >= 0.0f);
+                if (stopped) res.rearm_after_stop_s += dt;
+                if (v == 0.0f) stopped = true;
+                res.distance += v * dt;
+            }
+            assert(false && "la FSM devrait repasser en Armed");
+            return res;
+        };
+
+        for (float speed : {0.20f, 0.32f}) {
+            for (float accel : {0.735f, 0.40f}) {
+                const float stop_dist = 0.20f;
+                const auto r = run_arrival(speed, accel, stop_dist);
+                const float expected_decel = std::clamp(speed * speed / (2.0f * stop_dist), FsmNavigator::MIN_ACCELERATION, accel);
+                assert(near(r.decel, expected_decel));
+                // Distance discrete = v²/(2a) a un cycle de deplacement pres
+                assert(std::fabs(r.distance - speed * speed / (2.0f * r.decel)) <= speed * dt);
+                if (expected_decel < accel) assert(std::fabs(r.distance - stop_dist) <= speed * dt);
+                assert(r.rearm_after_stop_s >= FsmNavigator::FINISH_REARM_DELAY_S - dt - 1e-4f);
+                assert(r.rearm_after_stop_s <= FsmNavigator::FINISH_REARM_DELAY_S + dt + 1e-4f);
+            }
+        }
+
+        // Distance trop courte : plafonnee par MAX_ACCELERATION (comportement d'avant)
+        assert(near(run_arrival(0.32f, 0.735f, 0.03f).decel, 0.735f));
+        assert(near(run_arrival(0.32f, 0.40f, 0.03f).decel, 0.40f));
+        // Distance longue a basse vitesse : plancher MIN_ACCELERATION
+        assert(near(run_arrival(0.05f, 0.735f, 0.60f).decel, FsmNavigator::MIN_ACCELERATION));
+        // Freinage long (2,5 s) : la FSM reste en Stopped jusqu'a l'arret
+        {
+            const auto r = run_arrival(0.32f, 0.735f, 0.40f);
+            assert(near(r.decel, 0.128f));
+            assert(std::fabs(r.distance - 0.40f) <= 0.32f * dt);
+        }
+
+        // Modification a chaud pendant le freinage : la deceleration en cours ne change pas
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, 0.32f);
+            for (int i = 0; i < 200; ++i) n.compute_bounded_velocity(0.32f, dt);
+            n.step(MachineStates::LineFollowingForward, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            const float decel = n.finish_deceleration();
+            assert(near(decel, 0.256f));
+            n.compute_bounded_velocity(0.0f, dt);
+            assert(n.set_finish_stop_dist(0.05f));
+            n.step(MachineStates::Stopped, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            const float before = n.get_current_speed();
+            assert(near(n.compute_bounded_velocity(0.0f, dt), before - decel * dt));
+            assert(near(n.finish_deceleration(), decel));
+        }
+
+        // Urgence pendant le freinage : coupure immediate et freinage d'arrivee annule
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, 0.32f);
+            for (int i = 0; i < 200; ++i) n.compute_bounded_velocity(0.32f, dt);
+            n.step(MachineStates::LineFollowingForward, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            assert(n.finish_deceleration() > 0.0f);
+            auto out = n.step(MachineStates::Abort, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            assert(out.req_emergency);
+            assert(FsmNavigator::must_cut_power(MachineStates::Abort, out.req_emergency));
+            assert(near(n.finish_deceleration(), 0.0f));
+        }
+
+        // Nouveau depart : reset_controllers efface l'etat d'arrivee
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, 0.32f);
+            for (int i = 0; i < 200; ++i) n.compute_bounded_velocity(0.32f, dt);
+            n.step(MachineStates::LineFollowingForward, dt, 100.0f, t_bar, false, 1.0f, 20.0f);
+            n.reset_controllers();
+            assert(near(n.finish_deceleration(), 0.0f));
         }
     }
 

@@ -85,6 +85,12 @@ bool FSM::init() {
         std::cerr << "[FSM] MAX_ACCELERATION invalide (plage : 0,05 a 0,735 m/s²)" << std::endl;
         return false;
     }
+    const float finish_stop_dist = m_ipc_handler.get_float("FINISH_STOP_DIST_M", FsmNavigator::DEFAULT_FINISH_STOP_DIST_M);
+    if (!m_navigator.set_finish_stop_dist(finish_stop_dist)) {
+        std::cerr << "[FSM] FINISH_STOP_DIST_M invalide (plage : 0,03 a 0,60 m)" << std::endl;
+        return false;
+    }
+    std::cout << "[FSM] Freinage au T final sur " << m_navigator.finish_stop_dist() << " m" << std::endl;
     for (const char* key : {"STRAIGHT_CRUISE_SPEED", "MIN_CURVE_SPEED", "REVERSE_SPEED",
                             "AVOID_DIAG_SPEED", "AVOID_RETURN_SPEED",
                             "MAX_POWER_PCT", "CURVE_SAFETY_FACTOR", "AVOID_TIME_1_S", "AVOID_DIAG_TIME_S",
@@ -259,6 +265,10 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (key == "MAX_ACCELERATION") {
         if (!FsmNavigator::is_valid_acceleration(value) || !m_ipc_handler.set_float(key, value)) return false;
         return m_navigator.set_max_acceleration(value);
+    }
+    if (key == "FINISH_STOP_DIST_M") {
+        if (!FsmNavigator::is_valid_finish_stop_dist(value) || !m_ipc_handler.set_float(key, value)) return false;
+        return m_navigator.set_finish_stop_dist(value);
     }
     if (key == "OBSTACLE_STOP_DIST_CM") {
         m_obstacle_stop_dist_cm = std::max(value, 2.0f);
