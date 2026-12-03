@@ -24,6 +24,7 @@ bool SensorAcquisition::init() {
             m_calibration = picar_driver->get_calibration();
             for (int i = 0; i < 5; ++i) {
                 m_thresholds[i] = static_cast<uint16_t>((m_calibration.black_adc[i] + m_calibration.white_adc[i]) * 0.5f);
+                m_calib_half_span[i] = std::max(5.0f, (m_calibration.white_adc[i] - m_calibration.black_adc[i]) * 0.5f);
             }
         }
     } catch (const std::exception& e) {
@@ -169,6 +170,8 @@ void SensorAcquisition::set_line_threshold(uint16_t threshold) {
     uint16_t clamped = std::clamp<uint16_t>(threshold, 1, 1023);
     for (int i = 0; i < 5; ++i) {
         m_thresholds[i] = clamped;
+        m_calibration.black_adc[i] = static_cast<float>(clamped) - m_calib_half_span[i];
+        m_calibration.white_adc[i] = static_cast<float>(clamped) + m_calib_half_span[i];
     }
 }
 

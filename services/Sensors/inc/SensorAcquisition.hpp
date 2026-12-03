@@ -50,6 +50,7 @@ private:
     std::unique_ptr<UltrasonicPipeline> m_pipeline;
     std::unique_ptr<picar::hal::I2CDevice> m_line_device;
     picar::i2c::line_follower::CalibrationData m_calibration;
+    float m_calib_half_span[5]{40.0f, 40.0f, 40.0f, 40.0f, 40.0f};
     uint16_t m_thresholds[5]{picar::i2c::line_follower::DEFAULT_THRESHOLD,
                             picar::i2c::line_follower::DEFAULT_THRESHOLD,
                             picar::i2c::line_follower::DEFAULT_THRESHOLD,

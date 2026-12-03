@@ -419,6 +419,9 @@ function applyTelemetry(telem) {
         updateText(DOM.lineFlagsHex, 'line_flags', '0x' + lFlags.toString(16).toUpperCase().padStart(4, '0'));
 
         const sensors = Array.isArray(lf.sensors) ? lf.sensors : [];
+        const darknessThresh = paramState['FSM.LINE_DARKNESS_THRESHOLD']?.sent?.value
+            ?? currentInputValue(paramState['FSM.LINE_DARKNESS_THRESHOLD']?.p)
+            ?? 0.5;
         let anyDetected = false;
         for (let i = 0; i < sensors.length && i < 5; ++i) {
             const s = sensors[i] || {};
@@ -430,7 +433,7 @@ function applyTelemetry(telem) {
             updateText(DOM.lineRaws[i], `sraw_${i}`, `ADC: ${rawVal}`);
             updateText(DOM.lineCorrs[i], `scorr_${i}`, `Corr: ${corr.toFixed(1)}`);
 
-            const isActive = val >= 0.5 || rawVal > 500;
+            const isActive = val >= darknessThresh;
             updateActive(DOM.lineNodes[i], `snode_${i}`, isActive);
             if (isActive) anyDetected = true;
         }

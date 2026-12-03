@@ -296,7 +296,7 @@ bool ProtocolHandler::send_command(TcpClient& client, const std::string& cmd_str
             // Heuristique de service selon la clé
             if (param_key == "STEERING_OFFSET" || param_key == "OFFSET" || param_key == "INVERT") {
                 target_srv = shared::commands::ServiceID::MOTORS;
-            } else if (param_key == "FILTER_ALPHA" || param_key == "MEDIAN_WINDOW") {
+            } else if (param_key == "FILTER_ALPHA" || param_key == "MEDIAN_WINDOW" || param_key == "LINE_THRESHOLD") {
                 target_srv = shared::commands::ServiceID::SENSORS;
             } else if (param_key == "UDP_PORT") {
                 target_srv = shared::commands::ServiceID::TELEMETRY;
