@@ -9,7 +9,6 @@ namespace {
 constexpr float TOTAL_TIMEOUT_S = 45.0f;
 
 // Detection du ruban (etape 12) : un capteur assez sombre, ou plusieurs moyennement sombres
-constexpr float LINE_MAX_DARKNESS = 0.50f;
 constexpr float LINE_TOTAL_DARKNESS = 0.35f;
 constexpr float LINE_TOTAL_MIN_SENSOR = 0.35f;
 
@@ -45,10 +44,10 @@ int ObstacleAvoidance::get_step() const {
     return SEGMENTS[m_segment].step;
 }
 
-bool ObstacleAvoidance::line_seen(const float darkness[5]) {
+bool ObstacleAvoidance::line_seen(const float darkness[5]) const {
     const float max_darkness = std::max({darkness[0], darkness[1], darkness[2], darkness[3], darkness[4]});
     const float total_darkness = darkness[0] + darkness[1] + darkness[2] + darkness[3] + darkness[4];
-    return max_darkness >= LINE_MAX_DARKNESS ||
+    return max_darkness >= m_darkness_threshold ||
            (total_darkness >= LINE_TOTAL_DARKNESS && max_darkness >= LINE_TOTAL_MIN_SENSOR);
 }
 

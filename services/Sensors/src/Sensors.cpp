@@ -3,6 +3,7 @@
 #include <chrono>
 #include <thread>
 #include <algorithm>
+#include <cmath>
 
 namespace services {
 
@@ -39,6 +40,12 @@ bool Sensors::init() {
     }
     
     m_acquisition.update_filter_params(m_filter_alpha, m_median_window);
+
+    float saved_line_threshold = m_ipc_handler.get_float("LINE_THRESHOLD", -1.0f);
+    if (saved_line_threshold >= 1.0f) {
+        m_acquisition.set_line_threshold(
+            static_cast<uint16_t>(std::clamp(static_cast<int>(std::lround(saved_line_threshold)), 1, 1023)));
+    }
 
     if (!m_shm_bridge.init()) {
         std::cerr << "[Sensors] Failed to initialize SHM bridge!" << std::endl;
@@ -135,6 +142,12 @@ bool Sensors::apply_config_key(const std::string& key, float value) {
         m_median_window = std::clamp(static_cast<size_t>(value), static_cast<size_t>(1), static_cast<size_t>(15));
         m_acquisition.update_filter_params(m_filter_alpha, m_median_window);
         m_ipc_handler.set_float("MEDIAN_WINDOW", static_cast<float>(m_median_window));
+        return true;
+    }
+    if (key == "LINE_THRESHOLD") {
+        uint16_t threshold = static_cast<uint16_t>(std::clamp(static_cast<int>(std::lround(value)), 1, 1023));
+        m_acquisition.set_line_threshold(threshold);
+        m_ipc_handler.set_float("LINE_THRESHOLD", static_cast<float>(threshold));
         return true;
     }
     return false;

@@ -81,9 +81,11 @@ const robotLimits = {
     'FSM.MAX_ACCELERATION': [accelerationLimit('MIN_ACCELERATION'), accelerationLimit('CUP_ACCEL_LIMIT')],
     'FSM.FINISH_STOP_DIST_M': [accelerationLimit('MIN_FINISH_STOP_DIST_M'), accelerationLimit('MAX_FINISH_STOP_DIST_M')],
     'FSM.SPEED_MPS': [minimumSpeed, maximumSpeed],
+    'FSM.LINE_DARKNESS_THRESHOLD': [0.10, 0.90],
     'FSM.HZ': (() => { const m = fsmCpp.match(/m_hz = std::clamp\(static_cast<int>\(value\), (\d+), (\d+)\)/); return m && [parseInt(m[1]), parseInt(m[2])]; })(),
     'SENSORS.FILTER_ALPHA': (() => { const m = sensorsCpp.match(/m_filter_alpha = std::clamp\(value, ([0-9.]+)f, ([0-9.]+)f\)/); return m && [parseFloat(m[1]), parseFloat(m[2])]; })(),
     'SENSORS.MEDIAN_WINDOW': [1, 15],
+    'SENSORS.LINE_THRESHOLD': [1, 1023],
 };
 for (const p of PARAMS) {
     const fromTable = tableLimits(avoidHeader, p.key) || tableLimits(tuningHeader, p.key);

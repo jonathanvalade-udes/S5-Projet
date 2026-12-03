@@ -33,6 +33,8 @@ public:
     bool is_hardware_present() const { return m_driver != nullptr; }
 
     void update_filter_params(float alpha, size_t window);
+    void set_line_threshold(uint16_t threshold);
+    uint16_t get_line_threshold() const { return m_thresholds[0]; }
 
 private:
     void start_ultrasonic_worker();

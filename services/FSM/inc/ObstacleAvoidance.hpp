@@ -42,6 +42,9 @@ public:
     void update_ignore_finish(float dt) { m_ignore_finish_s = std::max(0.0f, m_ignore_finish_s - dt); }
     bool is_finish_ignored() const { return m_ignore_finish_s > 0.0f; }
 
+    void set_darkness_threshold(float threshold) { m_darkness_threshold = std::clamp(threshold, 0.10f, 0.90f); }
+    float get_darkness_threshold() const { return m_darkness_threshold; }
+
     /// Numero de l'etape (1 a 12) pendant laquelle le robot est en mouvement : 1, 3, 5, 7, 8, 10 ou 12.
     int get_step() const;
 
@@ -50,7 +53,7 @@ private:
 
     float steering_for(float side) const;
     float distance_for_segment() const;
-    static bool line_seen(const float darkness[5]);
+    bool line_seen(const float darkness[5]) const;
     void next_segment();
     bool post_reverse_wait_done(float current_speed, float dt);
 
@@ -64,6 +67,7 @@ private:
     float m_post_reverse_wait_s{AvoidanceSettings::DEFAULT_POST_REVERSE_WAIT_S};
     float m_trim_deg{0.0f};
     float m_ignore_finish_s{0.0f};
+    float m_darkness_threshold{0.50f};
 };
 
 } // namespace services

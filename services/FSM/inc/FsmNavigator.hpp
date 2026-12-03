@@ -41,6 +41,12 @@ public:
     PolynomialLineTracker& get_line_tracker() { return m_poly_tracker; }
     const PolynomialLineTracker& get_line_tracker() const { return m_poly_tracker; }
     void set_steering_offset(float offset) { m_poly_tracker.set_offset(offset); }
+    void set_line_darkness_threshold(float threshold) {
+        const float clamped = std::clamp(threshold, PolynomialLineTracker::MIN_DARKNESS_THRESHOLD, PolynomialLineTracker::MAX_DARKNESS_THRESHOLD);
+        m_poly_tracker.set_darkness_threshold(clamped);
+        m_obstacle_avoidance.set_darkness_threshold(clamped);
+    }
+    float line_darkness_threshold() const { return m_poly_tracker.get_darkness_threshold(); }
     float get_current_speed() const;
     float compute_bounded_velocity(float desired_v, float dt, float steering_deg = 0.0f);
     static float compute_motor_power(float bounded_v);

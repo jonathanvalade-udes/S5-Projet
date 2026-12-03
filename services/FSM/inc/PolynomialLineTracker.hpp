@@ -38,6 +38,9 @@ public:
     static constexpr float POS_EMA_ALPHA = 0.55f;
     static constexpr float LOST_SEARCH_START_U = 0.40f;
     static constexpr float LOST_SEARCH_RAMP_RATE = 1.5f; // +1.5/s -> atteint 1.0 (25 deg) en <= 0.40 s
+    static constexpr float DEFAULT_DARKNESS_THRESHOLD = 0.50f;
+    static constexpr float MIN_DARKNESS_THRESHOLD = 0.10f;
+    static constexpr float MAX_DARKNESS_THRESHOLD = 0.90f;
     static constexpr float WEIGHTS[5] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}; // Int1..Int5
 
     explicit PolynomialLineTracker(float kp_scale = 1.0f, float kd = 0.05f, float offset = 0.0f)
@@ -61,6 +64,11 @@ public:
 
     void set_offset(float offset) { m_offset = std::clamp(offset, -15.0f, 15.0f); }
     float get_offset() const { return m_offset; }
+
+    void set_darkness_threshold(float threshold) {
+        m_darkness_threshold = std::clamp(threshold, MIN_DARKNESS_THRESHOLD, MAX_DARKNESS_THRESHOLD);
+    }
+    float get_darkness_threshold() const { return m_darkness_threshold; }
 
     /**
      * @brief Courbe quadratique de degre 2 raccordee en C1 sur les 3 regions de capteurs.
@@ -112,7 +120,7 @@ public:
 
         for (int i = 0; i < 5; ++i) {
             const float d = std::clamp(darkness[i], 0.0f, 1.0f);
-            if (d > 0.5f) dark_count++;
+            if (d > m_darkness_threshold) dark_count++;
             total += d;
             weighted += WEIGHTS[i] * d;
         }
@@ -193,6 +201,7 @@ private:
     float m_kp_scale{1.0f};
     float m_kd{0.05f};
     float m_offset{0.0f};
+    float m_darkness_threshold{DEFAULT_DARKNESS_THRESHOLD};
     float m_filtered_pos{0.0f};
     float m_last_pos{0.0f};
     float m_filtered_d_pos{0.0f};

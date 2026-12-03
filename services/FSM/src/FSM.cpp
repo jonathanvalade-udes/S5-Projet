@@ -129,6 +129,13 @@ bool FSM::init() {
     std::cout << "[FSM] Contournement des obstacles par la " << (m_avoid_side < 0.0f ? "GAUCHE" : "DROITE") << std::endl;
     m_hz = std::clamp(static_cast<int>(m_ipc_handler.get_float("HZ", static_cast<float>(m_hz))), 10, 10000);
 
+    const float darkness_threshold = std::clamp(
+        m_ipc_handler.get_float("LINE_DARKNESS_THRESHOLD", PolynomialLineTracker::DEFAULT_DARKNESS_THRESHOLD),
+        PolynomialLineTracker::MIN_DARKNESS_THRESHOLD,
+        PolynomialLineTracker::MAX_DARKNESS_THRESHOLD);
+    m_navigator.set_line_darkness_threshold(darkness_threshold);
+    m_shm_bridge.set_darkness_threshold(darkness_threshold);
+
     m_navigator.init(m_line_kp, m_line_kd, m_speed_mps);
 
     if (!m_shm_bridge.init(shared::fsm::MachineStates::Init)) {
@@ -294,6 +301,15 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (m_avoid.set(key, value)) {   // AVOID_* de l'evitement (12 etapes) : borne puis memorise dans fsm.conf
         m_ipc_handler.set_float(key, m_avoid.get(key));
         m_navigator.set_avoidance(m_avoid);
+        return true;
+    }
+    if (key == "LINE_DARKNESS_THRESHOLD") {
+        const float clamped = std::clamp(value,
+                                         PolynomialLineTracker::MIN_DARKNESS_THRESHOLD,
+                                         PolynomialLineTracker::MAX_DARKNESS_THRESHOLD);
+        m_navigator.set_line_darkness_threshold(clamped);
+        m_shm_bridge.set_darkness_threshold(clamped);
+        m_ipc_handler.set_float("LINE_DARKNESS_THRESHOLD", clamped);
         return true;
     }
     if (key == "HZ") {

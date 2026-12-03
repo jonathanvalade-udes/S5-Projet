@@ -29,6 +29,7 @@ public:
                               const shared::fsm::FSMConfig& config = {});
 
     void emergency_stop_shm();
+    void set_darkness_threshold(float threshold);
 
 private:
     std::unique_ptr<shared::services::memory::MemoryShareComponentSubscriber> m_sensor_sub;
@@ -38,6 +39,7 @@ private:
     uint32_t m_fsm_heartbeat{0};
     uint32_t m_last_sensor_timestamp{0};
     int m_heartbeat_starvation_cycles{0};
+    float m_darkness_threshold{0.50f};
 };
 
 } // namespace services

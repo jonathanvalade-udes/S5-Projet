@@ -713,6 +713,9 @@ const PARAMS = [
     { service: 'FSM', key: 'LINE_KD', group: 'line', title: 'Amortissement de la direction (gain D)', unit: '', def: 0.035, step: 0.005, decimals: 3,
       desc: "Freine les corrections quand l'erreur change vite : calme le zigzag. Trop grand : la direction devient nerveuse au moindre bruit des capteurs.",
       rec: [0, 0.1], live: 'fsm.config.line_kd' },
+    { service: 'FSM', key: 'LINE_DARKNESS_THRESHOLD', group: 'line', title: 'Seuil de noirceur (FSM)', unit: '', def: 0.50, step: 0.05, decimals: 2,
+      desc: "Seuil normalisé (0,10 à 0,90) utilisé par le FSM pour considérer un capteur actif (barre d'arrêt en T et reprise de ligne après évitement).",
+      rec: [0.30, 0.70], hard: [0.10, 0.90], live: null },
 
     // ---- Obstacle : ralentir et s'arrêter ----
     { service: 'FSM', key: 'OBSTACLE_SLOWDOWN_DIST_CM', group: 'obstacle', title: 'Distance de ralentissement', unit: 'cm', def: 45, step: 5, decimals: 0,
@@ -774,6 +777,9 @@ const PARAMS = [
     { service: 'SENSORS', key: 'MEDIAN_WINDOW', group: 'sensors', title: 'Fenêtre du filtre médian', unit: 'mesures', def: 5, step: 1, decimals: 0,
       desc: "Nombre de mesures comparées pour ignorer une valeur aberrante isolée. Plus grand = plus robuste, mais la détection d'un obstacle est plus lente. Limite imposée par le robot : 15.",
       rec: [3, 9], hard: [1, 15], live: 'sensors.config.median_window' },
+    { service: 'SENSORS', key: 'LINE_THRESHOLD', group: 'sensors', title: 'Seuil détection ligne (ADC)', unit: '', def: 60, step: 1, decimals: 0,
+      desc: "Seuil de binarisation ADC des 5 capteurs optiques TCRT5000 (adc < seuil = noir). Plus grand = détecte plus facilement la ligne (utile si l'éclairage change).",
+      rec: [30, 150], hard: [1, 1023], live: null },
 
     // ---- Fréquences des boucles ----
     { service: 'FSM', key: 'HZ', group: 'loops', title: 'Fréquence de la boucle FSM', unit: 'Hz', def: 50, step: 5, decimals: 0,

@@ -1,4 +1,5 @@
 #include "FsmShmBridge.hpp"
+#include <algorithm>
 #include <iostream>
 
 namespace services {
@@ -35,7 +36,7 @@ bool FsmShmBridge::read_sensors(float& dist, uint8_t line_sensors[5], float line
     dist = sensors_data.ultrasonicSensor.calculatedDistance;
     for (int i = 0; i < 5; ++i) {
         line_darkness[i] = sensors_data.lineFollower.sensorsData[i].normalizedValue;
-        line_sensors[i] = (line_darkness[i] > 0.5f) ? 1 : 0;
+        line_sensors[i] = (line_darkness[i] > m_darkness_threshold) ? 1 : 0;
     }
 
     sensors_alive = true;
@@ -86,6 +87,10 @@ void FsmShmBridge::publish_fsm_telemetry(shared::fsm::MachineStates state,
 
 void FsmShmBridge::emergency_stop_shm() {
     publish_control_commands(0.0f, 0.0f, true, shared::fsm::MachineStates::Abort, 0.0f);
+}
+
+void FsmShmBridge::set_darkness_threshold(float threshold) {
+    m_darkness_threshold = std::clamp(threshold, 0.10f, 0.90f);
 }
 
 } // namespace services

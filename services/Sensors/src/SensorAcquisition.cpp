@@ -122,10 +122,10 @@ void SensorAcquisition::read_line(float darkness[5], uint8_t binarized[5], uint3
         } else if (m_driver) {
             m_driver->read_line_darkness(m_cached_darkness);
             for (int i = 0; i < 5; ++i) {
-                m_cached_binarized[i] = (m_cached_darkness[i] > 0.5f) ? 1 : 0;
                 float span = m_calibration.white_adc[i] - m_calibration.black_adc[i];
                 float estimated_adc = m_calibration.white_adc[i] - m_cached_darkness[i] * span;
                 m_cached_raw_adc[i] = static_cast<uint32_t>(std::clamp(estimated_adc, 0.0f, 1023.0f));
+                m_cached_binarized[i] = (m_cached_raw_adc[i] < m_thresholds[i]) ? 1 : 0;
             }
         }
     }
@@ -163,6 +163,13 @@ void SensorAcquisition::update_filter_params(float alpha, size_t window) {
     m_median_window = window;
     m_pipeline = std::make_unique<UltrasonicPipeline>(m_median_window, m_filter_alpha);
     reset_pipeline(m_last_filtered_dist);
+}
+
+void SensorAcquisition::set_line_threshold(uint16_t threshold) {
+    uint16_t clamped = std::clamp<uint16_t>(threshold, 1, 1023);
+    for (int i = 0; i < 5; ++i) {
+        m_thresholds[i] = clamped;
+    }
 }
 
 } // namespace services
