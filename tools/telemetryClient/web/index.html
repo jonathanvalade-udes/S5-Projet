@@ -356,8 +356,12 @@
             <div class="config-toolbar">
                 <input type="search" id="param-search" placeholder="Rechercher un réglage (ex. virage, vitesse, distance, HZ)…" autocomplete="off" aria-label="Rechercher un réglage">
                 <div class="service-actions">
-                    <button class="btn-sm btn-fsm-arm" onclick="sendServiceActive('FSM', true)" title="Arme le FSM : le robot est prêt à partir (le départ se fait avec DÉPART FSM)">▶ Armer le FSM</button>
-                    <button class="btn-sm btn-fsm-pause" onclick="sendServiceActive('FSM', false)" title="Met le FSM en pause : le robot s'arrête progressivement">⏸ Pause du FSM</button>
+                    <button type="button" class="btn-sm btn-config-io" onclick="exportConfig()" title="Télécharger la configuration actuelle au format JSON">⬇ Exporter JSON</button>
+                    <button type="button" class="btn-sm btn-config-io" onclick="triggerImportConfig()" title="Charger une configuration depuis un fichier JSON (sans l'envoyer tout de suite)">⬆ Importer JSON</button>
+                    <button type="button" class="btn-sm btn-apply-all" onclick="applyAllModified()" title="Envoyer tous les paramètres modifiés vers le robot">⚡ Tout appliquer</button>
+                    <input type="file" id="cfg-import-file" accept=".json,application/json" hidden>
+                    <button type="button" class="btn-sm btn-fsm-arm" onclick="sendServiceActive('FSM', true)" title="Arme le FSM : le robot est prêt à partir (le départ se fait avec DÉPART FSM)">▶ Armer le FSM</button>
+                    <button type="button" class="btn-sm btn-fsm-pause" onclick="sendServiceActive('FSM', false)" title="Met le FSM en pause : le robot s'arrête progressivement">⏸ Pause du FSM</button>
                 </div>
             </div>
 

@@ -701,6 +701,25 @@ body {
 .service-actions {
     display: flex;
     gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.btn-config-io {
+    background-color: #1e293b;
+    border-color: var(--border-color);
+    color: var(--text-main);
+}
+.btn-config-io:hover {
+    border-color: var(--accent-blue);
+}
+
+.btn-apply-all {
+    background-color: #1d4ed8;
+    border-color: var(--accent-blue);
+    color: #fff;
+}
+.btn-apply-all:hover {
+    background-color: #2563eb;
 }
 
 .btn-fsm-arm {

@@ -858,6 +858,14 @@ function buildParamPanel() {
 
     const search = document.getElementById('param-search');
     if (search) search.addEventListener('input', () => filterParams(search.value));
+    const importInput = document.getElementById('cfg-import-file');
+    if (importInput) {
+        importInput.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (file) await importConfigFile(file);
+            e.target.value = '';
+        });
+    }
     PARAMS.forEach(updateHint);
 }
 
@@ -1132,6 +1140,137 @@ async function applyGroup(groupId) {
         logConsole('[INFO] Aucune valeur modifiée dans ce groupe.', 'system');
         return;
     }
+    for (const p of changed) {
+        await applyParam(p);
+    }
+}
+
+// ------------------------------------------------------------------------------
+// Export / Import JSON de la configuration
+// ------------------------------------------------------------------------------
+function buildConfigExport(valuesById = null, catalogue = PARAMS, now = new Date()) {
+    const params = {};
+    for (const p of catalogue) {
+        const id = paramId(p);
+        let value = valuesById ? valuesById[id] : (paramState[id] ? currentInputValue(p) : p.def);
+        if (!Number.isFinite(value)) value = p.def;
+        params[id] = value;
+    }
+    return {
+        version: 1,
+        exportedAt: now.toISOString(),
+        params,
+    };
+}
+
+function isPlainObject(val) {
+    return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
+
+function parseConfigImport(jsonText, catalogue = PARAMS) {
+    let parsed;
+    try {
+        parsed = JSON.parse(jsonText);
+    } catch (err) {
+        return { ok: false, error: `JSON invalide : ${err.message}`, valid: {}, unknown: [], invalid: [] };
+    }
+    if (!isPlainObject(parsed)) {
+        return { ok: false, error: 'Le fichier JSON doit contenir un objet.', valid: {}, unknown: [], invalid: [] };
+    }
+
+    const rawParams = parsed.params !== undefined ? parsed.params : parsed;
+    if (!isPlainObject(rawParams)) {
+        return { ok: false, error: 'La propriété "params" doit être un objet.', valid: {}, unknown: [], invalid: [] };
+    }
+
+    const byId = new Map(catalogue.map((p) => [paramId(p), p]));
+    const valid = {};
+    const unknown = [];
+    const invalid = [];
+
+    for (const [id, rawVal] of Object.entries(rawParams)) {
+        if (!byId.has(id)) {
+            unknown.push(id);
+            continue;
+        }
+        const num = typeof rawVal === 'number'
+            ? rawVal
+            : (typeof rawVal === 'string' && rawVal.trim() !== '' ? Number(rawVal) : NaN);
+        if (!Number.isFinite(num)) {
+            invalid.push({ id, value: rawVal });
+            continue;
+        }
+        valid[id] = num;
+    }
+
+    return { ok: true, valid, unknown, invalid };
+}
+
+function formatConfigTimestamp(now = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+}
+
+function exportConfig() {
+    const payload = buildConfigExport();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `picar-config-${formatConfigTimestamp()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    logConsole(`[CFG] Configuration exportée (${Object.keys(payload.params).length} paramètres).`, 'received');
+}
+
+function triggerImportConfig() {
+    const input = document.getElementById('cfg-import-file');
+    if (input) input.click();
+}
+
+async function importConfigFile(file) {
+    let text;
+    try {
+        text = await file.text();
+    } catch (err) {
+        logConsole(`[ERR] Impossible de lire ${file.name} : ${err.message}`, 'error');
+        return;
+    }
+
+    const res = parseConfigImport(text);
+    if (!res.ok) {
+        logConsole(`[ERR] Import annulé (${file.name}) : ${res.error}`, 'error');
+        return;
+    }
+
+    let count = 0;
+    for (const [id, value] of Object.entries(res.valid)) {
+        const st = paramState[id];
+        if (!st) continue;
+        st.input.value = String(value);
+        markTouched(st.p);
+        updateHint(st.p);
+        count++;
+    }
+
+    logConsole(`[CFG] ${count} paramètre(s) importé(s) depuis ${file.name}. Cliquez sur « Tout appliquer » pour envoyer au robot.`, 'received');
+    if (res.unknown.length > 0) {
+        logConsole(`[WARN] Clé(s) ignorée(s) (absentes du catalogue) : ${res.unknown.join(', ')}`, 'system');
+    }
+    if (res.invalid.length > 0) {
+        logConsole(`[WARN] Valeur(s) non numérique(s) ignorée(s) : ${res.invalid.map((x) => x.id).join(', ')}`, 'error');
+    }
+}
+
+async function applyAllModified() {
+    const changed = PARAMS.filter((p) => paramState[paramId(p)]?.touched);
+    if (changed.length === 0) {
+        logConsole('[INFO] Aucune valeur modifiée à appliquer.', 'system');
+        return;
+    }
+    logConsole(`[CFG] Application de ${changed.length} paramètre(s) modifié(s)…`, 'sent');
     for (const p of changed) {
         await applyParam(p);
     }
