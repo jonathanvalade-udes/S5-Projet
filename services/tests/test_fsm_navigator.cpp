@@ -312,6 +312,46 @@ int main() {
         std::cout << "[test_fsm_navigator] evitement arc en S (4 etapes): OK" << std::endl;
     }
 
+    // --- Arret final en T : nombre de capteurs configurables (FINISH_MIN_SENSORS, 2 a 5) ---
+    {
+        using shared::fsm::MachineStates;
+        constexpr float dt = 0.02f;
+        const float three_dark[5] = {0.0f, 1.0f, 1.0f, 1.0f, 0.0f};
+        const float four_dark[5]  = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
+        const float five_dark[5]  = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+
+        FsmNavigator nav_finish;
+        nav_finish.init(0.58f, 0.035f, 0.24f);
+        assert(nav_finish.finish_min_sensors() == 4);
+
+        // Validation des bornes et entiers
+        assert(!FsmNavigator::is_valid_finish_min_sensors(1.0f));
+        assert(!FsmNavigator::is_valid_finish_min_sensors(6.0f));
+        assert(!FsmNavigator::is_valid_finish_min_sensors(3.5f));
+        assert(!FsmNavigator::is_valid_finish_min_sensors(std::numeric_limits<float>::quiet_NaN()));
+        assert(!nav_finish.set_finish_min_sensors(1.0f) && nav_finish.finish_min_sensors() == 4);
+
+        // Par defaut (4) : 3 capteurs ne declenchent pas, 4 capteurs declenchent Stopped
+        assert(!nav_finish.step(MachineStates::LineFollowingForward, dt, 100.0f, three_dark, false, 1.0f, 20.0f).state_changed);
+        const auto stop4 = nav_finish.step(MachineStates::LineFollowingForward, dt, 100.0f, four_dark, false, 1.0f, 20.0f);
+        assert(stop4.state_changed && stop4.next_state == MachineStates::Stopped);
+
+        // Avec 5 capteurs requis : 4 capteurs a 1.0 ne declenchent PAS (meme via la somme total), 5 capteurs declenchent
+        nav_finish.reset_controllers();
+        assert(nav_finish.set_finish_min_sensors(5.0f) && nav_finish.finish_min_sensors() == 5);
+        assert(!nav_finish.step(MachineStates::LineFollowingForward, dt, 100.0f, four_dark, false, 1.0f, 20.0f).state_changed);
+        const auto stop5 = nav_finish.step(MachineStates::LineFollowingForward, dt, 100.0f, five_dark, false, 1.0f, 20.0f);
+        assert(stop5.state_changed && stop5.next_state == MachineStates::Stopped);
+
+        // Avec 3 capteurs requis : 3 capteurs declenchent
+        nav_finish.reset_controllers();
+        assert(nav_finish.set_finish_min_sensors(3.0f) && nav_finish.finish_min_sensors() == 3);
+        const auto stop3 = nav_finish.step(MachineStates::LineFollowingForward, dt, 100.0f, three_dark, false, 1.0f, 20.0f);
+        assert(stop3.state_changed && stop3.next_state == MachineStates::Stopped);
+
+        std::cout << "[test_fsm_navigator] FINISH_MIN_SENSORS (2 a 5): OK" << std::endl;
+    }
+
     // --- Arret : coupure brutale seulement en urgence ; a l'arrivee (Stopped) la puissance descend progressivement ---
     {
         using shared::fsm::MachineStates;

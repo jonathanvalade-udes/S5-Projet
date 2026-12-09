@@ -74,12 +74,15 @@ const maximumSpeed = Number(calibrationHeader.match(/PHYSICAL_SPEED_AT_HALF_THRO
 const fsmCpp = read('services/FSM/src/FSM.cpp');
 const sensorsCpp = read('services/Sensors/src/Sensors.cpp');
 const navHeader = read('services/FSM/inc/FsmNavigator.hpp');
+const polyHeader = read('services/FSM/inc/PolynomialLineTracker.hpp');
 const accelerationLimit = (key) => Number(navHeader.match(new RegExp(key + ' = ([0-9.]+)f'))[1]);
 const pauseLimit = (key) => Number(avoidHeader.match(new RegExp(key + ' = ([0-9.]+)f'))[1]);
+const finishSensorLimit = (key) => Number(polyHeader.match(new RegExp(key + ' = (\\d+)'))[1]);
 const robotLimits = {
     'FSM.AVOID_POST_REVERSE_WAIT_S': [pauseLimit('MIN_POST_REVERSE_WAIT_S'), pauseLimit('MAX_POST_REVERSE_WAIT_S')],
     'FSM.MAX_ACCELERATION': [accelerationLimit('MIN_ACCELERATION'), accelerationLimit('CUP_ACCEL_LIMIT')],
     'FSM.FINISH_STOP_DIST_M': [accelerationLimit('MIN_FINISH_STOP_DIST_M'), accelerationLimit('MAX_FINISH_STOP_DIST_M')],
+    'FSM.FINISH_MIN_SENSORS': [finishSensorLimit('MIN_FINISH_MIN_SENSORS'), finishSensorLimit('MAX_FINISH_MIN_SENSORS')],
     'FSM.CURVE_SLOWDOWN_GAIN': [accelerationLimit('MIN_CURVE_SLOWDOWN_GAIN'), accelerationLimit('MAX_CURVE_SLOWDOWN_GAIN')],
     'FSM.SPEED_MPS': [minimumSpeed, maximumSpeed],
     'FSM.LINE_DARKNESS_THRESHOLD': [0.10, 0.90],

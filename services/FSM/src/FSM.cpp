@@ -90,7 +90,14 @@ bool FSM::init() {
         std::cerr << "[FSM] FINISH_STOP_DIST_M invalide (plage : 0,03 a 0,60 m)" << std::endl;
         return false;
     }
-    std::cout << "[FSM] Freinage au T final sur " << m_navigator.finish_stop_dist() << " m" << std::endl;
+    const float finish_min_sensors = m_ipc_handler.get_float(
+        "FINISH_MIN_SENSORS", static_cast<float>(PolynomialLineTracker::DEFAULT_FINISH_MIN_SENSORS));
+    if (!m_navigator.set_finish_min_sensors(finish_min_sensors)) {
+        std::cerr << "[FSM] FINISH_MIN_SENSORS invalide (plage : 2 a 5 capteurs entiers)" << std::endl;
+        return false;
+    }
+    std::cout << "[FSM] Freinage au T final sur " << m_navigator.finish_stop_dist()
+              << " m (seuil : " << m_navigator.finish_min_sensors() << " capteurs)" << std::endl;
     const float curve_gain = m_ipc_handler.get_float("CURVE_SLOWDOWN_GAIN", FsmNavigator::DEFAULT_CURVE_SLOWDOWN_GAIN);
     if (!m_navigator.set_curve_slowdown_gain(curve_gain)) {
         std::cerr << "[FSM] CURVE_SLOWDOWN_GAIN invalide (plage : 0 a 0,80)" << std::endl;
@@ -285,6 +292,10 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (key == "FINISH_STOP_DIST_M") {
         if (!FsmNavigator::is_valid_finish_stop_dist(value) || !m_ipc_handler.set_float(key, value)) return false;
         return m_navigator.set_finish_stop_dist(value);
+    }
+    if (key == "FINISH_MIN_SENSORS") {
+        if (!FsmNavigator::is_valid_finish_min_sensors(value) || !m_ipc_handler.set_float(key, value)) return false;
+        return m_navigator.set_finish_min_sensors(value);
     }
     if (key == "CURVE_SLOWDOWN_GAIN") {
         if (!FsmNavigator::is_valid_curve_slowdown_gain(value) || !m_ipc_handler.set_float(key, value)) return false;

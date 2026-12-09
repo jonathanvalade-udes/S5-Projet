@@ -41,6 +41,9 @@ public:
     static constexpr float DEFAULT_DARKNESS_THRESHOLD = 0.50f;
     static constexpr float MIN_DARKNESS_THRESHOLD = 0.10f;
     static constexpr float MAX_DARKNESS_THRESHOLD = 0.90f;
+    static constexpr int DEFAULT_FINISH_MIN_SENSORS = 4;
+    static constexpr int MIN_FINISH_MIN_SENSORS = 2;
+    static constexpr int MAX_FINISH_MIN_SENSORS = 5;
     static constexpr float WEIGHTS[5] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}; // Int1..Int5
 
     explicit PolynomialLineTracker(float kp_scale = 1.0f, float kd = 0.05f, float offset = 0.0f)
@@ -69,6 +72,11 @@ public:
         m_darkness_threshold = std::clamp(threshold, MIN_DARKNESS_THRESHOLD, MAX_DARKNESS_THRESHOLD);
     }
     float get_darkness_threshold() const { return m_darkness_threshold; }
+
+    void set_finish_min_sensors(int count) {
+        m_finish_min_sensors = std::clamp(count, MIN_FINISH_MIN_SENSORS, MAX_FINISH_MIN_SENSORS);
+    }
+    int get_finish_min_sensors() const { return m_finish_min_sensors; }
 
     /**
      * @brief Courbe quadratique de degre 2 raccordee en C1 sur les 3 regions de capteurs.
@@ -130,8 +138,9 @@ public:
             weighted += WEIGHTS[i] * d;
         }
 
-        // 1. Detection barre d'arret terminale en T (au moins 4 capteurs actifs)
-        if (dark_count >= 4 || total >= 3.6f) {
+        // 1. Detection barre d'arret terminale en T (au moins m_finish_min_sensors capteurs actifs)
+        const float finish_total_threshold = 0.9f * static_cast<float>(m_finish_min_sensors);
+        if (dark_count >= m_finish_min_sensors || total >= finish_total_threshold) {
             res.is_finished = true;
             res.steer_degrees = m_offset;
             return res;
@@ -207,6 +216,7 @@ private:
     float m_kd{0.05f};
     float m_offset{0.0f};
     float m_darkness_threshold{DEFAULT_DARKNESS_THRESHOLD};
+    int m_finish_min_sensors{DEFAULT_FINISH_MIN_SENSORS};
     float m_filtered_pos{0.0f};
     float m_last_pos{0.0f};
     float m_filtered_d_pos{0.0f};

@@ -722,6 +722,9 @@ const PARAMS = [
     { service: 'FSM', key: 'LINE_DARKNESS_THRESHOLD', group: 'line', title: 'Seuil de noirceur (FSM)', unit: '', def: 0.50, step: 0.05, decimals: 2,
       desc: "Seuil normalisé (0,10 à 0,90) utilisé par le FSM pour considérer un capteur actif (barre d'arrêt en T et reprise de ligne après évitement).",
       rec: [0.30, 0.70], hard: [0.10, 0.90], live: null },
+    { service: 'FSM', key: 'FINISH_MIN_SENSORS', group: 'line', title: "Capteurs requis pour l'arrêt final", unit: 'capteurs', def: 4, step: 1, decimals: 0,
+      desc: "Nombre minimal de capteurs sur 5 devant voir du noir pour déclencher l'arrêt en T. Mettre 5 pour exiger tous les capteurs.",
+      hard: [2, 5], rejectOutsideHard: true },
 
     // ---- Obstacle : ralentir et s'arrêter ----
     { service: 'FSM', key: 'OBSTACLE_SLOWDOWN_DIST_CM', group: 'obstacle', title: 'Distance de ralentissement', unit: 'cm', def: 45, step: 5, decimals: 0,

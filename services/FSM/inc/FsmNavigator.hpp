@@ -47,6 +47,20 @@ public:
         m_obstacle_avoidance.set_darkness_threshold(clamped);
     }
     float line_darkness_threshold() const { return m_poly_tracker.get_darkness_threshold(); }
+
+    /// Nombre minimal de capteurs sombres (2 a 5) requis pour declencher l'arret final en T.
+    static bool is_valid_finish_min_sensors(float value) {
+        return std::isfinite(value) &&
+               std::floor(value) == value &&
+               value >= static_cast<float>(PolynomialLineTracker::MIN_FINISH_MIN_SENSORS) &&
+               value <= static_cast<float>(PolynomialLineTracker::MAX_FINISH_MIN_SENSORS);
+    }
+    bool set_finish_min_sensors(float value) {
+        if (!is_valid_finish_min_sensors(value)) return false;
+        m_poly_tracker.set_finish_min_sensors(static_cast<int>(value));
+        return true;
+    }
+    int finish_min_sensors() const { return m_poly_tracker.get_finish_min_sensors(); }
     float get_current_speed() const;
     float compute_bounded_velocity(float desired_v, float dt, float steering_deg = 0.0f);
     static float compute_motor_power(float bounded_v);
