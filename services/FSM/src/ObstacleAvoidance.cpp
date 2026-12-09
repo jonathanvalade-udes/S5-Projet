@@ -8,30 +8,29 @@ namespace {
 // Securite : echeance absolue, y compris si la vitesse estimee reste nulle
 constexpr float TOTAL_TIMEOUT_S = 45.0f;
 
-// Detection du ruban (etapes 10 et 12) : un capteur assez sombre, ou plusieurs moyennement sombres
+// Detection du ruban (etapes 3 et 4) : un capteur assez sombre, ou plusieurs moyennement sombres
 constexpr float LINE_TOTAL_DARKNESS = 0.35f;
 constexpr float LINE_TOTAL_MIN_SENSOR = 0.35f;
+// Fraction aveugle en debut d'arc SweepBack pour eviter un faux positif sur la ligne de depart
+constexpr float SWEEP_LINE_DETECT_START_FRACTION = 0.35f;
 
 struct SegmentInfo {
-    int step;               // numero de l'etape pendant laquelle le robot avance
+    int step;               // numero de l'etape (1 a 4)
     const char* label;      // texte du journal
 };
 
 constexpr SegmentInfo SEGMENTS[] = {
-    {1,  "etape 1 : reculer"},
-    {1,  "freinage apres le recul"},
-    {3,  "etapes 2-3 : roues braquees (cote choisi), avancer"},
-    {5,  "etapes 4-5 : roues droites, avancer en diagonale"},
-    {7,  "etapes 6-7 : roues braquees de l'autre cote, avancer"},
-    {8,  "etape 8 : roues droites, avancer (parallele a la ligne)"},
-    {10, "etapes 9-10 : roues braquees vers la ligne, avancer jusqu'a trouver la ligne"},
-    {12, "etapes 11-12 : roues droites, avancer jusqu'a trouver la ligne"},
+    {1, "etape 1 : reculer"},
+    {1, "freinage apres le recul"},
+    {2, "etape 2 : virage de sortie (cote choisi)"},
+    {3, "etape 3 : arc de contournement et retour vers la ligne"},
+    {4, "etape 4 : roues droites, recherche de secours de la ligne"},
 };
 
 } // namespace
 
 void ObstacleAvoidance::reset(float trim_deg) {
-    m_segment = Reverse;
+    m_segment = (m_cfg.reverse_dist_m > 0.0f) ? Reverse : TurnOut;
     m_segment_distance = 0.0f;
     m_total_time = 0.0;
     m_post_reverse_stopped = false;
@@ -53,23 +52,19 @@ bool ObstacleAvoidance::line_seen(const float darkness[5]) const {
 
 float ObstacleAvoidance::distance_for_segment() const {
     switch (m_segment) {
-        case Reverse:      return m_cfg.reverse_dist_m;
-        case TurnAway:     return m_cfg.turn_away_dist_m;
-        case Diagonal:     return m_cfg.diag_dist_m;
-        case TurnOpposite: return m_cfg.turn_opposite_dist_m;
-        case Parallel:     return m_cfg.parallel_dist_m;
-        case TurnToLine:   return m_cfg.turn_to_line_dist_m;
-        case FindLine:     return m_cfg.return_dist_m;
-        default:           return 0.0f;
+        case Reverse:   return m_cfg.reverse_dist_m;
+        case TurnOut:   return m_cfg.out_dist_m;
+        case SweepBack: return m_cfg.sweep_dist_m;
+        case FindLine:  return m_cfg.return_dist_m;
+        default:        return 0.0f;
     }
 }
 
 float ObstacleAvoidance::steering_for(float side) const {
     switch (m_segment) {
-        case TurnAway:     return side * m_cfg.angle1_deg;
-        case TurnOpposite: return -side * m_cfg.angle2_deg;
-        case TurnToLine:   return -side * m_cfg.angle3_deg;
-        default:           return 0.0f;
+        case TurnOut:   return side * m_cfg.out_angle_deg;
+        case SweepBack: return -side * m_cfg.sweep_angle_deg;
+        default:        return 0.0f;
     }
 }
 
@@ -109,7 +104,11 @@ ObstacleAvoidance::DeviationResult ObstacleAvoidance::update(
         const float direction = m_segment == Reverse ? -1.0f : 1.0f;
         m_segment_distance += std::max(0.0f, direction * current_speed) * dt;
 
-        if ((m_segment == TurnToLine || m_segment == FindLine) && line_seen(darkness)) {
+        const bool detect_line =
+            (m_segment == FindLine) ||
+            (m_segment == SweepBack &&
+             m_segment_distance >= m_cfg.sweep_dist_m * SWEEP_LINE_DETECT_START_FRACTION);
+        if (detect_line && line_seen(darkness)) {
             return DeviationResult::LineFound;
         }
         if (m_segment_distance >= distance_for_segment()) {

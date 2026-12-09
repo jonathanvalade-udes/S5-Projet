@@ -100,7 +100,10 @@ bool FSM::init() {
     for (const char* key : {"STRAIGHT_CRUISE_SPEED", "MIN_CURVE_SPEED", "REVERSE_SPEED",
                             "AVOID_DIAG_SPEED", "AVOID_RETURN_SPEED",
                             "MAX_POWER_PCT", "CURVE_SAFETY_FACTOR", "AVOID_TIME_1_S", "AVOID_DIAG_TIME_S",
-                            "AVOID_TIME_2_S", "AVOID_PARALLEL_TIME_S", "AVOID_TIME_3_S", "AVOID_RETURN_TIME_S"}) {
+                            "AVOID_TIME_2_S", "AVOID_PARALLEL_TIME_S", "AVOID_TIME_3_S", "AVOID_RETURN_TIME_S",
+                            "AVOID_ANGLE_1_DEG", "AVOID_TURN_AWAY_DIST_M", "AVOID_DIAG_DIST_M",
+                            "AVOID_ANGLE_2_DEG", "AVOID_TURN_OPPOSITE_DIST_M", "AVOID_PARALLEL_DIST_M",
+                            "AVOID_ANGLE_3_DEG", "AVOID_TURN_TO_LINE_DIST_M"}) {
         if (m_ipc_handler.has_key(key)) {
             std::cerr << "[FSM] Cle obsolete ignoree : " << key
                       << " (voir la migration dans la documentation FSM)" << std::endl;
@@ -345,15 +348,15 @@ shared::fsm::FSMConfig FSM::get_current_config() const {
     cfg.avoid_side = m_avoid_side;
 
     cfg.avoidance.reverse_dist_m = m_avoid.reverse_dist_m;
-    cfg.avoidance.angle_1_deg = m_avoid.angle1_deg;
-    cfg.avoidance.time_1_s = m_avoid.turn_away_dist_m / m_speed_mps;
-    cfg.avoidance.diag_time_s = m_avoid.diag_dist_m / m_speed_mps;
+    cfg.avoidance.angle_1_deg = m_avoid.out_angle_deg;
+    cfg.avoidance.time_1_s = m_avoid.out_dist_m / m_speed_mps;
+    cfg.avoidance.diag_time_s = 0.0f;
     cfg.avoidance.diag_speed = m_speed_mps;
-    cfg.avoidance.angle_2_deg = m_avoid.angle2_deg;
-    cfg.avoidance.time_2_s = m_avoid.turn_opposite_dist_m / m_speed_mps;
-    cfg.avoidance.parallel_time_s = m_avoid.parallel_dist_m / m_speed_mps;
-    cfg.avoidance.angle_3_deg = m_avoid.angle3_deg;
-    cfg.avoidance.time_3_s = m_avoid.turn_to_line_dist_m / m_speed_mps;
+    cfg.avoidance.angle_2_deg = m_avoid.sweep_angle_deg;
+    cfg.avoidance.time_2_s = m_avoid.sweep_dist_m / m_speed_mps;
+    cfg.avoidance.parallel_time_s = 0.0f;
+    cfg.avoidance.angle_3_deg = 0.0f;
+    cfg.avoidance.time_3_s = 0.0f;
     cfg.avoidance.return_time_s = m_avoid.return_dist_m / m_speed_mps;
     cfg.avoidance.return_speed = m_speed_mps;
 

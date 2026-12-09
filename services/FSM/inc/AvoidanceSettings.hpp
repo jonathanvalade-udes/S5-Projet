@@ -7,7 +7,7 @@
 
 namespace services {
 
-/// Geometrie des segments, calibree sur le rejeu de la manoeuvre a 50 Hz.
+/// Geometrie de l'evitement en arc en S (4 phases) : recul (+ pause), sortie, arc de retour, recherche de secours.
 struct AvoidanceSettings {
     static constexpr float MIN_POST_REVERSE_WAIT_S = 0.0f;
     static constexpr float MAX_POST_REVERSE_WAIT_S = 5.0f;
@@ -19,15 +19,11 @@ struct AvoidanceSettings {
 
     float reverse_dist_m{0.25f};
     float post_reverse_wait_s{DEFAULT_POST_REVERSE_WAIT_S};
-    float angle1_deg{45.0f};
-    float turn_away_dist_m{0.106f};
-    float diag_dist_m{0.179f};
-    float angle2_deg{45.0f};
-    float turn_opposite_dist_m{0.115f};
-    float parallel_dist_m{0.163f};
-    float angle3_deg{45.0f};
-    float turn_to_line_dist_m{0.145f};
-    float return_dist_m{0.563f};
+    float out_angle_deg{45.0f};
+    float out_dist_m{0.15f};
+    float sweep_angle_deg{25.0f};
+    float sweep_dist_m{0.80f};
+    float return_dist_m{0.50f};
 
     struct Field {
         const char* key;
@@ -36,18 +32,14 @@ struct AvoidanceSettings {
         float max;
     };
 
-    static const std::array<Field, 10>& fields() {
-        static const std::array<Field, 10> table{{
-            {"AVOID_REVERSE_DIST_M",       &AvoidanceSettings::reverse_dist_m,        0.02f, 3.0f},
-            {"AVOID_ANGLE_1_DEG",          &AvoidanceSettings::angle1_deg,            0.0f,  45.0f},
-            {"AVOID_TURN_AWAY_DIST_M",     &AvoidanceSettings::turn_away_dist_m,      0.01f, 3.0f},
-            {"AVOID_DIAG_DIST_M",          &AvoidanceSettings::diag_dist_m,           0.01f, 3.0f},
-            {"AVOID_ANGLE_2_DEG",          &AvoidanceSettings::angle2_deg,            0.0f,  45.0f},
-            {"AVOID_TURN_OPPOSITE_DIST_M", &AvoidanceSettings::turn_opposite_dist_m,  0.01f, 3.0f},
-            {"AVOID_PARALLEL_DIST_M",      &AvoidanceSettings::parallel_dist_m,       0.01f, 3.0f},
-            {"AVOID_ANGLE_3_DEG",          &AvoidanceSettings::angle3_deg,            0.0f,  45.0f},
-            {"AVOID_TURN_TO_LINE_DIST_M",  &AvoidanceSettings::turn_to_line_dist_m,   0.01f, 3.0f},
-            {"AVOID_RETURN_DIST_M",        &AvoidanceSettings::return_dist_m,         0.02f, 3.0f},
+    static const std::array<Field, 6>& fields() {
+        static const std::array<Field, 6> table{{
+            {"AVOID_REVERSE_DIST_M",  &AvoidanceSettings::reverse_dist_m,  0.0f,  3.0f},
+            {"AVOID_OUT_ANGLE_DEG",   &AvoidanceSettings::out_angle_deg,   5.0f,  45.0f},
+            {"AVOID_OUT_DIST_M",      &AvoidanceSettings::out_dist_m,      0.02f, 3.0f},
+            {"AVOID_SWEEP_ANGLE_DEG", &AvoidanceSettings::sweep_angle_deg, 5.0f,  45.0f},
+            {"AVOID_SWEEP_DIST_M",    &AvoidanceSettings::sweep_dist_m,    0.05f, 3.0f},
+            {"AVOID_RETURN_DIST_M",   &AvoidanceSettings::return_dist_m,   0.02f, 3.0f},
         }};
         return table;
     }

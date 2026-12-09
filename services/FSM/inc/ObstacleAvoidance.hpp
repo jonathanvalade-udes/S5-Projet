@@ -5,17 +5,14 @@
 
 namespace services {
 
-/// Manoeuvre de contournement d'un obstacle, sans capteur de position : une suite de 7 segments de déplacement, qui couvre les 12 etapes
-/// decrites dans AvoidanceSettings.hpp. Le recul est suivi d’une pause à l’arrêt. Les segments de déplacement fixent un angle et une distance.
-/// Les deux derniers segments (etapes 10 et 12) cherchent la ligne dans leur distance respective.
+/// Manoeuvre de contournement d'un obstacle en arc en S (4 phases), sans capteur de position.
+/// Le recul (optionnel si distance = 0) est suivi d'une pause a l'arret pour stabiliser la bille.
+/// L'arc de retour (etape 3, apres une marge aveugle initiale) et la recherche de secours (etape 4) cherchent la ligne.
 ///
-///   segment 1  etape 1        reculer
-///   segment 2  etapes 2-3     roues braquees (cote choisi), avancer
-///   segment 3  etapes 4-5     roues droites, avancer (diagonale)
-///   segment 4  etapes 6-7     roues braquees de l'autre cote, avancer
-///   segment 5  etape 8        roues droites, avancer plus (parallele a la ligne)
-///   segment 6  etapes 9-10    roues braquees vers la ligne, avancer jusqu'a trouver la ligne
-///   segment 7  etapes 11-12   roues droites, avancer jusqu'a trouver la ligne
+///   etape 1  Reverse (+ PostReverseWait)  reculer droit puis pause a l'arret
+///   etape 2  TurnOut                      roues braquees (cote choisi) pour s'ecarter de l'obstacle
+///   etape 3  SweepBack                    arc continu vers la ligne jusqu'a la detecter
+///   etape 4  FindLine                     roues droites de secours jusqu'a trouver la ligne
 ///
 /// Appelee a chaque cycle par FsmNavigator (etats RightDeviation / LeftDeviation).
 class ObstacleAvoidance {
@@ -45,11 +42,11 @@ public:
     void set_darkness_threshold(float threshold) { m_darkness_threshold = std::clamp(threshold, 0.10f, 0.90f); }
     float get_darkness_threshold() const { return m_darkness_threshold; }
 
-    /// Numero de l'etape (1 a 12) pendant laquelle le robot est en mouvement : 1, 3, 5, 7, 8, 10 ou 12.
+    /// Numero de l'etape (1 a 4) en cours.
     int get_step() const;
 
 private:
-    enum Segment { Reverse = 0, PostReverseWait, TurnAway, Diagonal, TurnOpposite, Parallel, TurnToLine, FindLine, SegmentCount };
+    enum Segment { Reverse = 0, PostReverseWait, TurnOut, SweepBack, FindLine, SegmentCount };
 
     float steering_for(float side) const;
     float distance_for_segment() const;

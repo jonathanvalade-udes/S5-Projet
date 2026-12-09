@@ -71,9 +71,13 @@ profilée selon la calibration de 0,32 m/s à 50 % de PWM.
 Pour migrer un `fsm.conf` personnalisé, recopier la valeur de
 `STRAIGHT_CRUISE_SPEED` dans `SPEED_MPS` si elle est dans la plage acceptée,
 puis supprimer les anciennes clés de vitesse et de puissance.
-Les anciens délais de progression de l’évitement sont remplacés par les
-distances `AVOID_*_DIST_M`. Pour une géométrie personnalisée, relever les
-distances à la vitesse de calibration avant de migrer.
+Les anciens réglages de l'évitement en 12 étapes (`AVOID_ANGLE_1/2/3_DEG`,
+`AVOID_TURN_*_DIST_M`, `AVOID_DIAG_DIST_M`, `AVOID_PARALLEL_DIST_M`) sont remplacés
+par une manœuvre en **arc en S à 4 phases** :
+1. `AVOID_REVERSE_DIST_M` (0 à 3 m, `0` saute le recul et la pause) + `AVOID_POST_REVERSE_WAIT_S`
+2. `AVOID_OUT_ANGLE_DEG` (5 à 45°) et `AVOID_OUT_DIST_M` (0,02 à 3 m) : virage de sortie
+3. `AVOID_SWEEP_ANGLE_DEG` (5 à 45°) et `AVOID_SWEEP_DIST_M` (0,05 à 3 m) : arc continu de contournement et retour vers la ligne (détection IR active dès 35 % de l'arc)
+4. `AVOID_RETURN_DIST_M` (0,02 à 3 m) : recherche de secours roues droites avant `Failure`.
 
 Les clients qui règlent la vitesse envoient la clé `SPEED_MPS` à la FSM.
 La télémétrie garde ses champs existants. Les champs de vitesse du recul,

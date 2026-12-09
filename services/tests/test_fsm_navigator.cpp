@@ -79,12 +79,11 @@ int main() {
         constexpr float dt = 0.02f;
         const float no_line[5] = {};
         const float line[5] = {0, 0, 1, 0, 0};
-        const int steps[] = {1, 3, 5, 7, 8, 10, 12};
-        const float angles[] = {0, 45, 0, -45, 0, -45, 0};
+        const int steps[] = {1, 2, 3, 4};
+        const float angles[] = {0, 45, -25, 0};
         AvoidanceSettings cfg;
         cfg.post_reverse_wait_s = 0.0f;
-        const float distances[] = {cfg.reverse_dist_m, cfg.turn_away_dist_m, cfg.diag_dist_m,
-                                   cfg.turn_opposite_dist_m, cfg.parallel_dist_m, cfg.turn_to_line_dist_m};
+        const float distances[] = {cfg.reverse_dist_m, cfg.out_dist_m, cfg.sweep_dist_m};
 
         for (float speed : {0.16f, 0.24f}) {
             ObstacleAvoidance avoid;
@@ -92,7 +91,7 @@ int main() {
             avoid.reset(0.0f);
             float steer = 0.0f;
             float target = 0.0f;
-            for (int seg = 0; seg < 6; ++seg) {
+            for (int seg = 0; seg < 3; ++seg) {
                 const float direction = seg == 0 ? -1.0f : 1.0f;
                 // Plus que la distance du segment, mais dans le mauvais sens.
                 for (int n = 0; n < 100; ++n) {
@@ -135,8 +134,11 @@ int main() {
         assert(stalled.get_step() == 1 && result == Result::SearchLine && near(target, 0.0f));
 
         AvoidanceSettings tunable;
-        assert(tunable.set("AVOID_PARALLEL_DIST_M", 0.25f));
-        assert(near(tunable.parallel_dist_m, 0.25f));
+        assert(tunable.set("AVOID_SWEEP_DIST_M", 0.65f));
+        assert(near(tunable.sweep_dist_m, 0.65f));
+        assert(tunable.set("AVOID_OUT_ANGLE_DEG", 35.0f));
+        assert(near(tunable.out_angle_deg, 35.0f));
+        assert(!tunable.set("AVOID_PARALLEL_DIST_M", 0.25f));
         assert(!tunable.set("AVOID_DIAG_SPEED", 0.30f));
         assert(!tunable.set("AVOID_RETURN_SPEED", 0.30f));
     }
@@ -210,7 +212,7 @@ int main() {
         assert(FsmNavigator::must_cut_power(MachineStates::Abort, abort.req_emergency));
     }
 
-    // --- Evitement : detection de la ligne des l'etape 10 (TurnToLine) sans attendre l'etape 12 (FindLine) ---
+    // --- Evitement en arc en S : recul optionnel (0 m), marge aveugle en debut d'arc, detection continue en SweepBack ---
     {
         using services::AvoidanceSettings;
         using services::ObstacleAvoidance;
@@ -221,79 +223,93 @@ int main() {
         const float no_line[5] = {};
         const float line[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
 
+        // 1. Recul = 0 m : saute Reverse et PostReverseWait et demarre directement a l'etape 2 (TurnOut)
+        {
+            AvoidanceSettings no_rev;
+            no_rev.reverse_dist_m = 0.0f;
+            no_rev.post_reverse_wait_s = 1.0f;
+            ObstacleAvoidance avoid;
+            avoid.set_settings(no_rev);
+            avoid.reset(0.0f);
+            float steer = 0.0f;
+            float target = 0.0f;
+            assert(avoid.get_step() == 2);
+            assert(avoid.update(1.0f, dt, line, speed, speed, steer, target) == Result::Running);
+            assert(avoid.get_step() == 2 && near(steer, 45.0f) && near(target, speed));
+        }
+
+        // 2. Aucun faux positif en Reverse, TurnOut, ni dans les 35 % initiaux de SweepBack ; LineFound immediat ensuite
         AvoidanceSettings cfg;
         cfg.post_reverse_wait_s = 0.0f;
         cfg.reverse_dist_m = 0.02f;
-        cfg.turn_away_dist_m = 0.02f;
-        cfg.diag_dist_m = 0.02f;
-        cfg.turn_opposite_dist_m = 0.02f;
-        cfg.parallel_dist_m = 0.02f;
-        cfg.turn_to_line_dist_m = 0.50f;   // assez long pour tester une detection bien avant la fin
+        cfg.out_dist_m = 0.04f;
+        cfg.sweep_angle_deg = 25.0f;
+        cfg.sweep_dist_m = 0.40f;   // 35 % = 0.14 m (~29 cycles a 0.24 m/s * 0.02 s = 0.0048 m/cycle)
         cfg.return_dist_m = 0.20f;
 
-        // 1. Aucun faux positif avant l'etape 10 (y compris en Parallel), puis LineFound immediat a l'etape 10
         ObstacleAvoidance avoid;
         avoid.set_settings(cfg);
         avoid.reset(0.0f);
         float steer = 0.0f;
         float target = 0.0f;
         int cycles = 0;
-        while (avoid.get_step() != 10 && cycles < 500) {
+        while (avoid.get_step() != 3 && cycles < 500) {
             const float current_v = (avoid.get_step() == 1 && near(target, 0.0f) && cycles > 0)
                                         ? 0.0f
                                         : (avoid.get_step() == 1 ? -speed : speed);
             assert(avoid.update(1.0f, dt, line, current_v, speed, steer, target) == Result::Running);
             ++cycles;
         }
-        assert(avoid.get_step() == 10);
-        // Un cycle sans ligne dans l'etape 10 : le virage continue
-        assert(avoid.update(1.0f, dt, no_line, speed, speed, steer, target) == Result::Running);
-        assert(avoid.get_step() == 10 && near(steer, -45.0f) && near(target, speed));
-        // Des que la ligne apparait a l'etape 10 : LineFound immediat sans attendre l'etape 12
-        assert(avoid.update(1.0f, dt, line, speed, speed, steer, target) == Result::LineFound);
-        assert(avoid.get_step() == 10 && near(target, 0.0f));
+        assert(avoid.get_step() == 3);
+        // Premiers cycles de SweepBack (< 35 % de 0.40 m) : meme avec la ligne sous les capteurs, reste Running
+        for (int i = 0; i < 10; ++i) {
+            assert(avoid.update(1.0f, dt, line, speed, speed, steer, target) == Result::Running);
+            assert(avoid.get_step() == 3 && near(steer, -25.0f) && near(target, speed));
+        }
+        // Une fois >= 35 % de SweepBack atteint, la detection s'active et retourne LineFound
+        Result sweep_res = Result::Running;
+        int sweep_ticks = 10;
+        while (sweep_res == Result::Running && sweep_ticks < 60) {
+            sweep_res = avoid.update(1.0f, dt, line, speed, speed, steer, target);
+            ++sweep_ticks;
+        }
+        assert(sweep_res == Result::LineFound && avoid.get_step() == 3 && near(target, 0.0f));
+        // Verification que la detection a eu lieu vers 35 % (~29-31 ticks), bien avant la fin de l'arc (~83 ticks)
+        assert(sweep_ticks >= 25 && sweep_ticks <= 35);
 
-        // 2. Integration FsmNavigator : la detection a l'etape 10 ramene en LineFollowingForward (gauche et droite)
+        // 3. Integration FsmNavigator : la detection sur l'arc SweepBack ramene en LineFollowingForward (gauche et droite)
         for (MachineStates dev_state : {MachineStates::RightDeviation, MachineStates::LeftDeviation}) {
             FsmNavigator nav_dev;
             nav_dev.init(0.58f, 0.035f, speed);
             nav_dev.set_avoidance(cfg);
             const float avoid_side = (dev_state == MachineStates::RightDeviation) ? 1.0f : -1.0f;
 
-            // Entree dans la deviation depuis Stopped apres l'attente
             services::ObstacleTuning tuning;
             tuning.stop_wait_s = 0.0f;
             nav_dev.set_obstacle_tuning(tuning);
             const auto enter = nav_dev.step(MachineStates::Stopped, dt, 10.0f, no_line, false, avoid_side, 20.0f);
             assert(enter.state_changed && enter.next_state == dev_state);
 
-            // Avance jusqu'a entrer dans le virage de retour (etape 10) : TurnAway (+45) -> TurnOpposite (-45) -> Parallel (0) -> TurnToLine (-45)
-            bool seen_turn_away = false;
-            bool seen_turn_opposite = false;
-            bool seen_parallel = false;
-            bool entered_turn_to_line = false;
-            for (int tick = 0; tick < 600 && !entered_turn_to_line; ++tick) {
+            // Avance jusqu'a l'arc de retour (SweepBack) puis au-dela des 35 % aveugles
+            bool in_sweep = false;
+            int sweep_progress = 0;
+            for (int tick = 0; tick < 600 && sweep_progress < 45; ++tick) {
                 const auto out = nav_dev.step(dev_state, dt, 100.0f, no_line, false, avoid_side, 20.0f);
                 assert(!out.state_changed);
                 nav_dev.compute_bounded_velocity(out.desired_velocity, dt, out.desired_steering);
-                if (near(out.desired_steering, avoid_side * 45.0f)) {
-                    seen_turn_away = true;
-                } else if (seen_turn_away && near(out.desired_steering, -avoid_side * 45.0f) && !seen_parallel) {
-                    seen_turn_opposite = true;
-                } else if (seen_turn_opposite && near(out.desired_steering, 0.0f)) {
-                    seen_parallel = true;
-                } else if (seen_parallel && near(out.desired_steering, -avoid_side * 45.0f)) {
-                    entered_turn_to_line = true;
+                if (near(out.desired_steering, -avoid_side * cfg.sweep_angle_deg)) {
+                    in_sweep = true;
+                    ++sweep_progress;
                 }
             }
-            assert(entered_turn_to_line);
+            assert(in_sweep && sweep_progress >= 45);
 
-            // Ligne detectee en plein milieu de l'etape 10 -> transition directe vers LineFollowingForward
+            // Ligne detectee en plein arc SweepBack -> transition directe vers LineFollowingForward
             const auto found = nav_dev.step(dev_state, dt, 100.0f, line, false, avoid_side, 20.0f);
             assert(found.state_changed && found.next_state == MachineStates::LineFollowingForward);
             assert(!found.req_emergency);
         }
-        std::cout << "[test_fsm_navigator] etape 10 (TurnToLine) detection de ligne: OK" << std::endl;
+        std::cout << "[test_fsm_navigator] evitement arc en S (4 etapes): OK" << std::endl;
     }
 
     // --- Arret : coupure brutale seulement en urgence ; a l'arrivee (Stopped) la puissance descend progressivement ---

@@ -173,7 +173,10 @@ check(acceleration?.rejectOutsideHard && !acceleration.readOnly && acceleration.
     'la limite d’accélération doit être modifiable et confirmée par la télémétrie');
 for (const key of ['AUTO_START_DELAY', 'MAX_POWER_PCT', 'STRAIGHT_CRUISE_SPEED', 'MIN_CURVE_SPEED',
     'CURVE_SAFETY_FACTOR', 'REVERSE_SPEED', 'AVOID_DIAG_SPEED', 'AVOID_RETURN_SPEED',
-    'AVOID_TIME_1_S', 'AVOID_DIAG_TIME_S', 'AVOID_TIME_2_S', 'AVOID_PARALLEL_TIME_S', 'AVOID_TIME_3_S', 'AVOID_RETURN_TIME_S']) {
+    'AVOID_TIME_1_S', 'AVOID_DIAG_TIME_S', 'AVOID_TIME_2_S', 'AVOID_PARALLEL_TIME_S', 'AVOID_TIME_3_S', 'AVOID_RETURN_TIME_S',
+    'AVOID_ANGLE_1_DEG', 'AVOID_TURN_AWAY_DIST_M', 'AVOID_DIAG_DIST_M',
+    'AVOID_ANGLE_2_DEG', 'AVOID_TURN_OPPOSITE_DIST_M', 'AVOID_PARALLEL_DIST_M',
+    'AVOID_ANGLE_3_DEG', 'AVOID_TURN_TO_LINE_DIST_M']) {
     check(!PARAMS.some((p) => p.key === key), `${key} ne devrait plus être dans l’interface`);
 }
 
