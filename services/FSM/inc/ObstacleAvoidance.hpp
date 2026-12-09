@@ -7,14 +7,14 @@ namespace services {
 
 /// Manoeuvre de contournement d'un obstacle, sans capteur de position : une suite de 7 segments de déplacement, qui couvre les 12 etapes
 /// decrites dans AvoidanceSettings.hpp. Le recul est suivi d’une pause à l’arrêt. Les segments de déplacement fixent un angle et une distance.
-/// Le dernier cherche la ligne dans la distance restante.
+/// Les deux derniers segments (etapes 10 et 12) cherchent la ligne dans leur distance respective.
 ///
 ///   segment 1  etape 1        reculer
 ///   segment 2  etapes 2-3     roues braquees (cote choisi), avancer
 ///   segment 3  etapes 4-5     roues droites, avancer (diagonale)
 ///   segment 4  etapes 6-7     roues braquees de l'autre cote, avancer
 ///   segment 5  etape 8        roues droites, avancer plus (parallele a la ligne)
-///   segment 6  etapes 9-10    roues braquees vers la ligne, avancer
+///   segment 6  etapes 9-10    roues braquees vers la ligne, avancer jusqu'a trouver la ligne
 ///   segment 7  etapes 11-12   roues droites, avancer jusqu'a trouver la ligne
 ///
 /// Appelee a chaque cycle par FsmNavigator (etats RightDeviation / LeftDeviation).

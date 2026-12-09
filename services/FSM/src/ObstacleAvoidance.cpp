@@ -8,7 +8,7 @@ namespace {
 // Securite : echeance absolue, y compris si la vitesse estimee reste nulle
 constexpr float TOTAL_TIMEOUT_S = 45.0f;
 
-// Detection du ruban (etape 12) : un capteur assez sombre, ou plusieurs moyennement sombres
+// Detection du ruban (etapes 10 et 12) : un capteur assez sombre, ou plusieurs moyennement sombres
 constexpr float LINE_TOTAL_DARKNESS = 0.35f;
 constexpr float LINE_TOTAL_MIN_SENSOR = 0.35f;
 
@@ -24,7 +24,7 @@ constexpr SegmentInfo SEGMENTS[] = {
     {5,  "etapes 4-5 : roues droites, avancer en diagonale"},
     {7,  "etapes 6-7 : roues braquees de l'autre cote, avancer"},
     {8,  "etape 8 : roues droites, avancer (parallele a la ligne)"},
-    {10, "etapes 9-10 : roues braquees vers la ligne, avancer"},
+    {10, "etapes 9-10 : roues braquees vers la ligne, avancer jusqu'a trouver la ligne"},
     {12, "etapes 11-12 : roues droites, avancer jusqu'a trouver la ligne"},
 };
 
@@ -109,10 +109,11 @@ ObstacleAvoidance::DeviationResult ObstacleAvoidance::update(
         const float direction = m_segment == Reverse ? -1.0f : 1.0f;
         m_segment_distance += std::max(0.0f, direction * current_speed) * dt;
 
-        if (m_segment == FindLine) {
-            if (line_seen(darkness)) return DeviationResult::LineFound;
-            if (m_segment_distance >= distance_for_segment()) return DeviationResult::SearchLine;
-        } else if (m_segment_distance >= distance_for_segment()) {
+        if ((m_segment == TurnToLine || m_segment == FindLine) && line_seen(darkness)) {
+            return DeviationResult::LineFound;
+        }
+        if (m_segment_distance >= distance_for_segment()) {
+            if (m_segment == FindLine) return DeviationResult::SearchLine;
             next_segment();
         }
     }

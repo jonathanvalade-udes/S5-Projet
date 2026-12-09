@@ -210,6 +210,92 @@ int main() {
         assert(FsmNavigator::must_cut_power(MachineStates::Abort, abort.req_emergency));
     }
 
+    // --- Evitement : detection de la ligne des l'etape 10 (TurnToLine) sans attendre l'etape 12 (FindLine) ---
+    {
+        using services::AvoidanceSettings;
+        using services::ObstacleAvoidance;
+        using Result = ObstacleAvoidance::DeviationResult;
+        using shared::fsm::MachineStates;
+        constexpr float dt = 0.02f;
+        constexpr float speed = 0.24f;
+        const float no_line[5] = {};
+        const float line[5] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+
+        AvoidanceSettings cfg;
+        cfg.post_reverse_wait_s = 0.0f;
+        cfg.reverse_dist_m = 0.02f;
+        cfg.turn_away_dist_m = 0.02f;
+        cfg.diag_dist_m = 0.02f;
+        cfg.turn_opposite_dist_m = 0.02f;
+        cfg.parallel_dist_m = 0.02f;
+        cfg.turn_to_line_dist_m = 0.50f;   // assez long pour tester une detection bien avant la fin
+        cfg.return_dist_m = 0.20f;
+
+        // 1. Aucun faux positif avant l'etape 10 (y compris en Parallel), puis LineFound immediat a l'etape 10
+        ObstacleAvoidance avoid;
+        avoid.set_settings(cfg);
+        avoid.reset(0.0f);
+        float steer = 0.0f;
+        float target = 0.0f;
+        int cycles = 0;
+        while (avoid.get_step() != 10 && cycles < 500) {
+            const float current_v = (avoid.get_step() == 1 && near(target, 0.0f) && cycles > 0)
+                                        ? 0.0f
+                                        : (avoid.get_step() == 1 ? -speed : speed);
+            assert(avoid.update(1.0f, dt, line, current_v, speed, steer, target) == Result::Running);
+            ++cycles;
+        }
+        assert(avoid.get_step() == 10);
+        // Un cycle sans ligne dans l'etape 10 : le virage continue
+        assert(avoid.update(1.0f, dt, no_line, speed, speed, steer, target) == Result::Running);
+        assert(avoid.get_step() == 10 && near(steer, -45.0f) && near(target, speed));
+        // Des que la ligne apparait a l'etape 10 : LineFound immediat sans attendre l'etape 12
+        assert(avoid.update(1.0f, dt, line, speed, speed, steer, target) == Result::LineFound);
+        assert(avoid.get_step() == 10 && near(target, 0.0f));
+
+        // 2. Integration FsmNavigator : la detection a l'etape 10 ramene en LineFollowingForward (gauche et droite)
+        for (MachineStates dev_state : {MachineStates::RightDeviation, MachineStates::LeftDeviation}) {
+            FsmNavigator nav_dev;
+            nav_dev.init(0.58f, 0.035f, speed);
+            nav_dev.set_avoidance(cfg);
+            const float avoid_side = (dev_state == MachineStates::RightDeviation) ? 1.0f : -1.0f;
+
+            // Entree dans la deviation depuis Stopped apres l'attente
+            services::ObstacleTuning tuning;
+            tuning.stop_wait_s = 0.0f;
+            nav_dev.set_obstacle_tuning(tuning);
+            const auto enter = nav_dev.step(MachineStates::Stopped, dt, 10.0f, no_line, false, avoid_side, 20.0f);
+            assert(enter.state_changed && enter.next_state == dev_state);
+
+            // Avance jusqu'a entrer dans le virage de retour (etape 10) : TurnAway (+45) -> TurnOpposite (-45) -> Parallel (0) -> TurnToLine (-45)
+            bool seen_turn_away = false;
+            bool seen_turn_opposite = false;
+            bool seen_parallel = false;
+            bool entered_turn_to_line = false;
+            for (int tick = 0; tick < 600 && !entered_turn_to_line; ++tick) {
+                const auto out = nav_dev.step(dev_state, dt, 100.0f, no_line, false, avoid_side, 20.0f);
+                assert(!out.state_changed);
+                nav_dev.compute_bounded_velocity(out.desired_velocity, dt, out.desired_steering);
+                if (near(out.desired_steering, avoid_side * 45.0f)) {
+                    seen_turn_away = true;
+                } else if (seen_turn_away && near(out.desired_steering, -avoid_side * 45.0f) && !seen_parallel) {
+                    seen_turn_opposite = true;
+                } else if (seen_turn_opposite && near(out.desired_steering, 0.0f)) {
+                    seen_parallel = true;
+                } else if (seen_parallel && near(out.desired_steering, -avoid_side * 45.0f)) {
+                    entered_turn_to_line = true;
+                }
+            }
+            assert(entered_turn_to_line);
+
+            // Ligne detectee en plein milieu de l'etape 10 -> transition directe vers LineFollowingForward
+            const auto found = nav_dev.step(dev_state, dt, 100.0f, line, false, avoid_side, 20.0f);
+            assert(found.state_changed && found.next_state == MachineStates::LineFollowingForward);
+            assert(!found.req_emergency);
+        }
+        std::cout << "[test_fsm_navigator] etape 10 (TurnToLine) detection de ligne: OK" << std::endl;
+    }
+
     // --- Arret : coupure brutale seulement en urgence ; a l'arrivee (Stopped) la puissance descend progressivement ---
     {
         using shared::fsm::MachineStates;
