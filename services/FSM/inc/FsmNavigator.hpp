@@ -62,6 +62,14 @@ public:
     /// Deceleration appliquee depuis la detection du T (0 hors arrivee).
     float finish_deceleration() const { return m_finish_decel; }
 
+    /// Ralentissement en courbe : vitesse = SPEED_MPS x (1 - gain x forme(x)), x = position de la ligne calculee sur l'ADC.
+    /// 0 = desactive. Pris en compte au cycle suivant.
+    bool set_curve_slowdown_gain(float value);
+    float curve_slowdown_gain() const { return m_curve_slowdown_gain; }
+    static bool is_valid_curve_slowdown_gain(float value);
+    /// Vitesse visee en suivi de ligne. Ligne perdue : la vitesse visee du dernier cycle ou la ligne etait vue est gardee.
+    float curve_speed_target(const LineTrackingResult& track);
+
     /// Vrai si la puissance moteur doit etre coupee d'un coup : urgence demandee, Failure ou Abort. L'etat Stopped n'en fait PAS
     /// partie : a l'arrivee (ou en pause) le profil de vitesse freine progressivement (acceleration maximale), ce qui evite de
     /// faire tomber la bille. Une coupure brusque a pleine vitesse la ferait tomber.
@@ -76,6 +84,10 @@ public:
     static constexpr float MIN_FINISH_STOP_DIST_M = 0.03f;
     static constexpr float MAX_FINISH_STOP_DIST_M = 0.60f;
     static constexpr float FINISH_REARM_DELAY_S = 0.5f;
+    static constexpr float DEFAULT_CURVE_SLOWDOWN_GAIN = 0.0f;
+    static constexpr float MIN_CURVE_SLOWDOWN_GAIN = 0.0f;
+    // Sous 1 : a gain 1, le robot s'arreterait des que la ligne passe sous un capteur exterieur.
+    static constexpr float MAX_CURVE_SLOWDOWN_GAIN = 0.80f;
 
     static constexpr float LINE_NOISE_FLOOR = 0.05f;
     static constexpr float LINE_DARKNESS_GAMMA = 1.0f;
@@ -109,6 +121,8 @@ private:
     bool m_course_finished{false};
     float m_finish_stop_dist_m{DEFAULT_FINISH_STOP_DIST_M};
     float m_finish_decel{0.0f};
+    float m_curve_slowdown_gain{DEFAULT_CURVE_SLOWDOWN_GAIN};
+    float m_curve_speed_factor{1.0f};   // 1 - gain x forme, garde quand la ligne est perdue
 };
 
 } // namespace services

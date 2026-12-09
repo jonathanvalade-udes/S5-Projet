@@ -80,6 +80,7 @@ const robotLimits = {
     'FSM.AVOID_POST_REVERSE_WAIT_S': [pauseLimit('MIN_POST_REVERSE_WAIT_S'), pauseLimit('MAX_POST_REVERSE_WAIT_S')],
     'FSM.MAX_ACCELERATION': [accelerationLimit('MIN_ACCELERATION'), accelerationLimit('CUP_ACCEL_LIMIT')],
     'FSM.FINISH_STOP_DIST_M': [accelerationLimit('MIN_FINISH_STOP_DIST_M'), accelerationLimit('MAX_FINISH_STOP_DIST_M')],
+    'FSM.CURVE_SLOWDOWN_GAIN': [accelerationLimit('MIN_CURVE_SLOWDOWN_GAIN'), accelerationLimit('MAX_CURVE_SLOWDOWN_GAIN')],
     'FSM.SPEED_MPS': [minimumSpeed, maximumSpeed],
     'FSM.LINE_DARKNESS_THRESHOLD': [0.10, 0.90],
     'FSM.HZ': (() => { const m = fsmCpp.match(/m_hz = std::clamp\(static_cast<int>\(value\), (\d+), (\d+)\)/); return m && [parseInt(m[1]), parseInt(m[2])]; })(),
@@ -163,6 +164,10 @@ const finishStop = PARAMS.find((p) => p.key === 'FINISH_STOP_DIST_M');
 check(finishStop?.unit === 'm' && finishStop.group === 'speed' && finishStop.rejectOutsideHard && !finishStop.live &&
     finishStop.def === accelerationLimit('DEFAULT_FINISH_STOP_DIST_M'),
     'la distance de freinage au T attend un réglage borné en mètres, sans confirmation télémétrique');
+const curveSlowdown = PARAMS.find((p) => p.key === 'CURVE_SLOWDOWN_GAIN');
+check(curveSlowdown?.service === 'FSM' && curveSlowdown.group === 'line' && curveSlowdown.rejectOutsideHard && !curveSlowdown.live &&
+    curveSlowdown.def === accelerationLimit('DEFAULT_CURVE_SLOWDOWN_GAIN'),
+    'le ralentissement en courbe attend un gain borné dans le suivi de ligne, désactivé par défaut');
 const acceleration = PARAMS.find((p) => p.key === 'MAX_ACCELERATION');
 check(acceleration?.rejectOutsideHard && !acceleration.readOnly && acceleration.live === 'fsm.config.max_acceleration',
     'la limite d’accélération doit être modifiable et confirmée par la télémétrie');

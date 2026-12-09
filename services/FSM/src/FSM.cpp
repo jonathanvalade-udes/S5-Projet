@@ -91,6 +91,12 @@ bool FSM::init() {
         return false;
     }
     std::cout << "[FSM] Freinage au T final sur " << m_navigator.finish_stop_dist() << " m" << std::endl;
+    const float curve_gain = m_ipc_handler.get_float("CURVE_SLOWDOWN_GAIN", FsmNavigator::DEFAULT_CURVE_SLOWDOWN_GAIN);
+    if (!m_navigator.set_curve_slowdown_gain(curve_gain)) {
+        std::cerr << "[FSM] CURVE_SLOWDOWN_GAIN invalide (plage : 0 a 0,80)" << std::endl;
+        return false;
+    }
+    std::cout << "[FSM] Ralentissement en courbe : gain " << m_navigator.curve_slowdown_gain() << std::endl;
     for (const char* key : {"STRAIGHT_CRUISE_SPEED", "MIN_CURVE_SPEED", "REVERSE_SPEED",
                             "AVOID_DIAG_SPEED", "AVOID_RETURN_SPEED",
                             "MAX_POWER_PCT", "CURVE_SAFETY_FACTOR", "AVOID_TIME_1_S", "AVOID_DIAG_TIME_S",
@@ -276,6 +282,10 @@ bool FSM::apply_config_key(const std::string& key, float value) {
     if (key == "FINISH_STOP_DIST_M") {
         if (!FsmNavigator::is_valid_finish_stop_dist(value) || !m_ipc_handler.set_float(key, value)) return false;
         return m_navigator.set_finish_stop_dist(value);
+    }
+    if (key == "CURVE_SLOWDOWN_GAIN") {
+        if (!FsmNavigator::is_valid_curve_slowdown_gain(value) || !m_ipc_handler.set_float(key, value)) return false;
+        return m_navigator.set_curve_slowdown_gain(value);
     }
     if (key == "OBSTACLE_STOP_DIST_CM") {
         m_obstacle_stop_dist_cm = std::max(value, 2.0f);

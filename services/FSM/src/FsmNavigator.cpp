@@ -60,6 +60,7 @@ void FsmNavigator::reset_controllers() {
     m_last_steer_degrees = 0.0f;
     m_state_timer = 0.0f;
     m_state_distance = 0.0f;
+    m_curve_speed_factor = 1.0f;
     clear_finish();
 }
 
@@ -83,6 +84,26 @@ bool FsmNavigator::set_finish_stop_dist(float value) {
     if (!is_valid_finish_stop_dist(value)) return false;
     m_finish_stop_dist_m = value;
     return true;
+}
+
+bool FsmNavigator::is_valid_curve_slowdown_gain(float value) {
+    return std::isfinite(value) && value >= MIN_CURVE_SLOWDOWN_GAIN && value <= MAX_CURVE_SLOWDOWN_GAIN;
+}
+
+bool FsmNavigator::set_curve_slowdown_gain(float value) {
+    if (!is_valid_curve_slowdown_gain(value)) return false;
+    m_curve_slowdown_gain = value;
+    return true;
+}
+
+float FsmNavigator::curve_speed_target(const LineTrackingResult& track) {
+    // La position vient de la moyenne ponderee des noirceurs ADC : elle varie sans palier entre les capteurs.
+    if (track.line_detected) {
+        const float shape = PolynomialLineTracker::curve_shape(std::abs(track.line_position));
+        m_curve_speed_factor = 1.0f - m_curve_slowdown_gain * shape;
+    }
+    // Ligne perdue : m_curve_speed_factor n'est pas modifie, la vitesse visee reste celle du moment.
+    return std::max(std::min(m_speed_mps, MIN_SPEED_MPS), m_speed_mps * m_curve_speed_factor);
 }
 
 float FsmNavigator::get_current_speed() const {
@@ -226,7 +247,8 @@ FsmNavOutput FsmNavigator::step(shared::fsm::MachineStates current_state, float 
             out.desired_steering = track_res.steer_degrees;
             m_last_steer_degrees = track_res.steer_degrees;
 
-            const float curve_target = limit_curve_speed(m_speed_mps, out.desired_steering);
+            // Ralentissement selon la position de la ligne, puis limites physiques. La rampe borne ensuite chaque variation.
+            const float curve_target = limit_curve_speed(curve_speed_target(track_res), out.desired_steering);
             out.desired_velocity = limit_approach_speed(curve_target, current_dist_cm, obstacle_stop_dist_cm, out.desired_steering, dt);
             break;
         }

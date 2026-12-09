@@ -105,3 +105,18 @@ vitesse commandée, faute d’encodeur : à mesurer à la règle sur le robot.
 La FSM reste en `Stopped` jusqu’à l’arrêt complet, puis repasse en `Armed`
 0,5 s plus tard. Le sonar n’est pas pris en compte pendant ce freinage.
 Une modification à chaud est sauvegardée et vaut pour la prochaine arrivée.
+
+`CURVE_SLOWDOWN_GAIN` règle le ralentissement en courbe, de 0 à 0,80
+(0 par défaut : désactivé). En suivi de ligne, la vitesse visée devient
+`SPEED_MPS × (1 − gain × forme(x))`, sans descendre sous 0,05 m/s. x est la
+position de la ligne. Elle est calculée par la moyenne pondérée des noirceurs
+issues de l’ADC, puis lissée : elle varie sans palier entre deux capteurs.
+`forme` est la courbe du braquage ramenée entre 0 et 1 : 0 au centre (Int3),
+0,10 à la limite d’Int3, 0,48 à la limite d’Int2/Int4 et 1 sous Int1/Int5.
+Avec 0,40, le robot roule à 60 % de `SPEED_MPS` quand la ligne est sous un
+capteur extérieur. Quand la ligne est perdue, la FSM garde la vitesse visée
+au dernier cycle où la ligne était vue. Les limites de virage et d’approche
+d’obstacle s’appliquent ensuite, et la rampe borne chaque variation de
+vitesse par `MAX_ACCELERATION`. Le contournement d’obstacle n’est pas
+concerné. Une valeur hors plage dans `fsm.conf` empêche le démarrage. Une
+modification à chaud est sauvegardée et s’applique au cycle suivant.

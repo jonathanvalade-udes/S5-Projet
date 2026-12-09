@@ -106,6 +106,14 @@ l’arrêt sec. La valeur est sauvegardée et vaut pour la prochaine arrivée. L
 télémétrie ne renvoie pas ce réglage : l’interface confirme l’envoi, pas
 l’application.
 
+Dans **Suivi de ligne**, **Ralentissement en courbe** envoie
+`CURVE_SLOWDOWN_GAIN` à la FSM via TCP. La plage est de 0 à 0,80 (0 par
+défaut : désactivé). La FSM réduit la vitesse de référence selon la position
+de la ligne, avec la même courbe que la direction : presque rien au centre,
+−40 % sous un capteur extérieur avec 0,40. Si la ligne est perdue, la vitesse
+du moment est gardée. La télémétrie ne renvoie pas ce réglage : l’interface
+confirme l’envoi, pas l’application.
+
 
 Dans **Évitement d’obstacle**, **Pause après le recul** envoie
 `AVOID_POST_REVERSE_WAIT_S` à la FSM via TCP. La plage est de 0 à 5 s

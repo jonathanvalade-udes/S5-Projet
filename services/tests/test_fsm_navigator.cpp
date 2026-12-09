@@ -582,6 +582,160 @@ int main() {
         }
     }
 
+    // --- Ralentissement en courbe (CURVE_SLOWDOWN_GAIN) : meme courbe que le braquage, position calculee sur l'ADC ---
+    {
+        using services::LineTrackingResult;
+        using services::PolynomialLineTracker;
+        using shared::fsm::MachineStates;
+        constexpr float dt = 0.02f;
+        constexpr float speed = 0.32f;
+        const float int3[5] = {0, 0, 1, 0, 0};
+        const float int1[5] = {1, 0, 0, 0, 0};
+        const float no_line[5] = {};
+        auto seen = [](float x) {
+            LineTrackingResult r{};
+            r.line_position = x;
+            r.line_detected = true;
+            return r;
+        };
+        const LineTrackingResult lost{};
+
+        // Validation du gain : 0 a 0,80, desactive par defaut
+        assert(FsmNavigator::is_valid_curve_slowdown_gain(0.0f));
+        assert(FsmNavigator::is_valid_curve_slowdown_gain(0.80f));
+        assert(!FsmNavigator::is_valid_curve_slowdown_gain(-0.01f));
+        assert(!FsmNavigator::is_valid_curve_slowdown_gain(0.81f));
+        assert(!FsmNavigator::is_valid_curve_slowdown_gain(std::numeric_limits<float>::quiet_NaN()));
+        assert(!FsmNavigator::is_valid_curve_slowdown_gain(std::numeric_limits<float>::infinity()));
+        {
+            FsmNavigator n;
+            assert(near(n.curve_slowdown_gain(), FsmNavigator::DEFAULT_CURVE_SLOWDOWN_GAIN));
+            assert(near(n.curve_slowdown_gain(), 0.0f));
+            assert(!n.set_curve_slowdown_gain(0.9f) && near(n.curve_slowdown_gain(), 0.0f));
+            assert(n.set_curve_slowdown_gain(0.4f) && near(n.curve_slowdown_gain(), 0.4f));
+        }
+
+        // Forme : la courbe du braquage ramenee a [0, 1]
+        assert(near(PolynomialLineTracker::curve_shape(0.0f), 0.0f));
+        assert(near(PolynomialLineTracker::curve_shape(0.35f), 0.10f, 1e-3f));
+        assert(near(PolynomialLineTracker::curve_shape(0.70f), 0.48f, 1e-3f));
+        assert(near(PolynomialLineTracker::curve_shape(1.0f), 1.0f, 1e-3f));
+
+        // Gain 0 : vitesse de reference partout (comportement d'avant)
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            for (float x : {-1.0f, -0.5f, 0.0f, 0.35f, 0.7f, 1.0f}) assert(n.curve_speed_target(seen(x)) == speed);
+        }
+
+        // Gain 0,40 : 0 % au centre, reduction croissante et symetrique, SPEED x (1 - G) aux extremites
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_curve_slowdown_gain(0.4f));
+            assert(near(n.curve_speed_target(seen(0.0f)), speed));
+            assert(near(n.curve_speed_target(seen(0.35f)), speed * (1.0f - 0.4f * 0.10f), 1e-3f));
+            assert(near(n.curve_speed_target(seen(0.70f)), speed * (1.0f - 0.4f * 0.48f), 1e-3f));
+            assert(near(n.curve_speed_target(seen(1.0f)), speed * 0.6f));
+            assert(near(n.curve_speed_target(seen(-1.0f)), speed * 0.6f));
+            float prev = speed;
+            for (int i = 1; i <= 100; ++i) {
+                const float x = static_cast<float>(i) / 100.0f;
+                const float right = n.curve_speed_target(seen(x));
+                assert(near(right, n.curve_speed_target(seen(-x))));
+                assert(right <= prev + 1e-6f);
+                prev = right;
+            }
+        }
+
+        // Plancher : jamais sous 0,05 m/s
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, 0.06f);
+            assert(n.set_curve_slowdown_gain(0.8f));
+            assert(near(n.curve_speed_target(seen(1.0f)), 0.05f));
+        }
+
+        // Ligne perdue : la vitesse visee du moment est gardee ; un nouveau depart l'efface
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_curve_slowdown_gain(0.5f));
+            const float held = n.curve_speed_target(seen(0.7f));
+            assert(held < speed);
+            for (int i = 0; i < 50; ++i) assert(n.curve_speed_target(lost) == held);
+            assert(near(n.curve_speed_target(seen(0.0f)), speed));
+            n.curve_speed_target(seen(1.0f));
+            n.reset_controllers();
+            assert(near(n.curve_speed_target(lost), speed));
+        }
+
+        // Dans step() : ligne sous Int1 plus lente que sous Int3
+        {
+            FsmNavigator center;
+            FsmNavigator outer;
+            center.init(0.58f, 0.035f, speed);
+            outer.init(0.58f, 0.035f, speed);
+            assert(center.set_curve_slowdown_gain(0.4f) && outer.set_curve_slowdown_gain(0.4f));
+            const auto c = center.step(MachineStates::LineFollowingForward, dt, 100.0f, int3, false, 1.0f, 20.0f);
+            const auto o = outer.step(MachineStates::LineFollowingForward, dt, 100.0f, int1, false, 1.0f, 20.0f);
+            assert(near(c.desired_velocity, speed));
+            assert(near(o.desired_velocity, speed * 0.6f));
+        }
+
+        // Noirceurs analogiques (ADC) : la ligne glisse de Int3 vers Int4 sans palier de vitesse
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_curve_slowdown_gain(0.8f));
+            float prev = n.step(MachineStates::LineFollowingForward, dt, 100.0f, int3, false, 1.0f, 20.0f).desired_velocity;
+            for (int i = 1; i <= 50; ++i) {
+                const float t = static_cast<float>(i) / 50.0f;
+                const float sliding[5] = {0.0f, 0.0f, 1.0f - t, t, 0.0f};
+                const float v = n.step(MachineStates::LineFollowingForward, dt, 100.0f, sliding, false, 1.0f, 20.0f).desired_velocity;
+                assert(v <= prev + 1e-6f);
+                assert(prev - v < 0.01f);
+                prev = v;
+            }
+            assert(prev < speed);
+        }
+
+        // Rampe : aucune variation de vitesse ne depasse MAX_ACCELERATION x dt (centre -> Int1 -> ligne perdue -> centre)
+        for (float accel : {0.735f, 0.40f}) {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_max_acceleration(accel));
+            assert(n.set_curve_slowdown_gain(0.8f));
+            float v_prev = n.get_current_speed();
+            auto drive = [&](const float darkness[5], int cycles) {
+                for (int i = 0; i < cycles; ++i) {
+                    const auto out = n.step(MachineStates::LineFollowingForward, dt, 100.0f, darkness, false, 1.0f, 20.0f);
+                    const float v = n.compute_bounded_velocity(out.desired_velocity, dt, out.desired_steering);
+                    assert(std::fabs(v - v_prev) <= accel * dt + 1e-6f);
+                    v_prev = v;
+                }
+            };
+            drive(int3, 100);
+            assert(near(v_prev, speed));
+            drive(int1, 100);
+            assert(near(v_prev, speed * 0.2f));
+            drive(no_line, 100);
+            assert(near(v_prev, speed * 0.2f));   // ligne perdue : vitesse du moment gardee
+            drive(int3, 100);
+            assert(near(v_prev, speed));
+        }
+
+        // Le contournement n'est pas ralenti par ce reglage
+        {
+            FsmNavigator n;
+            n.init(0.58f, 0.035f, speed);
+            assert(n.set_curve_slowdown_gain(0.8f));
+            n.step(MachineStates::LineFollowingForward, dt, 100.0f, int1, false, 1.0f, 20.0f);
+            const auto reverse = n.step(MachineStates::RightDeviation, dt, 100.0f, no_line, false, 1.0f, 20.0f);
+            assert(near(reverse.desired_velocity, -speed));
+        }
+    }
+
     std::cout << "test_fsm_navigator: tous les tests passent" << std::endl;
     return 0;
 }

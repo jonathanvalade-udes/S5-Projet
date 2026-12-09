@@ -30,7 +30,7 @@ struct LineTrackingResult {
  */
 class PolynomialLineTracker {
 public:
-    static constexpr float MAX_STEER_DEG = 25.0f;
+    static constexpr float MAX_STEER_DEG = 45.0f;
     static constexpr float REGION_CENTRAL_END = 0.35f;
     static constexpr float REGION_INTER_END = 0.70f;
     static constexpr float ANGLE_CENTRAL_END_DEG = 2.5f;
@@ -98,6 +98,11 @@ public:
         }
         const float d = u - U2;
         return TH2 + S2 * d + A3 * d * d;
+    }
+
+    /// Meme courbe que le braquage, ramenee a [0, 1] : 0 au centre (Int3), 1 aux extremites (Int1/Int5).
+    static float curve_shape(float abs_x) {
+        return std::clamp(eval_region_polynomial(abs_x) / MAX_STEER_DEG, 0.0f, 1.0f);
     }
 
     static LineRegion classify_region(float abs_x) {
